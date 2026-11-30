@@ -482,15 +482,61 @@ base-uri https://docroot.example;
 - `IRegistryAccess`의 루트 경로를 바꿀 수 있게 해, 통합 테스트는 `HKCU\Software\MDFileViewer.Tests\<GUID>\Classes`에
   실제로 쓰고 읽은 뒤 지운다. 실제 `Software\Classes`는 테스트에서 건드리지 않는다.
 
+### 8.5 md 파일 연결 — 기본 프로그램 등록 (01 F-46, 2026-11-30)
+
+md 파일을 두 번 눌렀을 때 이 앱으로 열리게 한다. §8.1(우클릭 메뉴)과 같은 루트(`HKEY_CURRENT_USER\Software\Classes`)에 쓰지만 키는 겹치지 않는다.
+`<ProgID>`는 `MDFileViewer.Markdown`(`AppConstants.MarkdownProgId` — 배포한 뒤에는 바꾸지 않는다), `<exe>`는 등록할 때 실행 중인 exe의 전체 경로다.
+
+| 키 | 값 | 뜻 |
+|----|----|----|
+| `<ProgID>` | (기본값) `Markdown 문서` | 파일 형식 설명(탐색기 "유형" 열) |
+| `<ProgID>\DefaultIcon` | (기본값) `<exe>,0` | 파일 아이콘 |
+| `<ProgID>\shell\open\command` | (기본값) `"<exe>" "%1"` | 여는 명령 — 앱은 md 파일 경로 인수로 시작한다(§9 `OpenFile`) |
+| `<ProgID>\PreviousDefaults` | 값 이름 `.md`·`.markdown`, 데이터는 등록 전의 기본값 | 해제할 때 되돌릴 값. 등록 전에 기본값이 없었으면 값도 없다 |
+| `.md`, `.markdown` | (기본값) `<ProgID>` | 이 확장자의 기본 ProgID |
+| `.md\OpenWithProgids`, `.markdown\OpenWithProgids` | 값 이름 `<ProgID>`, 데이터 빈 문자열(REG_SZ) | "연결 프로그램" 목록에 넣는다 |
+
+- **근거 (2026-11-30 Microsoft Learn·Inno Setup 문서에서 확인):** 확장자 키의 기본값을 ProgID로 둔다("Set the default value of the extension
+  subkey to the ProgID", File Types). 현재 사용자에게만 보이게 하려면 `HKCU\Software\Classes` 아래에 만든다(Default Programs).
+  기본값을 가져가는 앱은 `OpenWithProgids`에도 넣는다(File Types). `OpenWithProgids`의 값은 이름이 ProgID이고 형식은 REG_NONE이나 REG_SZ,
+  데이터는 빈 문자열이다("How to Include an Application in the Open With Dialog Box"). `IRegistryAccess`는 문자열만 쓰므로 REG_SZ를 쓴다.
+- **서비스:** `FileAssociationService(IRegistryAccess)`(Core) — `Register(exePath)`, `Unregister()`.
+  - `Register`: ProgID 키 → 확장자마다 (이전 기본값 적기 → `OpenWithProgids` → 기본값) 순서로 쓴다. 확장자의 기본값이 다른 앱이면
+    `PreviousDefaults`에 적고, 이미 이 앱이면 건드리지 않는다(덮어 설치가 다시 불러도 처음 적은 값을 지킨다). 기본값이 비어 있으면 예전에
+    적어 둔 값을 지운다 — 남겨 두면 그사이 사용자가 지운 연결을 해제가 되살린다.
+  - **실패 처리:** 처음 등록하다 실패하면 `Unregister`로 되돌리고 원래 예외를 다시 던진다. 되돌리기까지 실패하면 두 예외를 `AggregateException`으로
+    묶어 `IOException`으로 던진다(원래 실패가 가려지지 않게). 이미 등록된 연결 위에 다시 등록하다 실패하면 되돌리지 않는다 — 잘 되던 연결까지
+    지우지 않으려는 것이다(등록 여부는 `<ProgID>\shell\open\command`가 있는지로 본다).
+  - `Unregister`: 확장자의 기본값이 이 앱의 ProgID일 때만 바꾼다 — `PreviousDefaults`에 값이 있으면 그 값으로, 없으면 기본값을 지운다.
+    다른 앱이 기본값이면 그대로 둔다. `OpenWithProgids`에서는 이 앱의 값만 지우고, 끝으로 `<ProgID>` 키를 통째로 지운다.
+    확장자 키와 `OpenWithProgids` 키 자체는 다른 앱이 쓰므로 지우지 않는다(비어 있어도 남는다 — Inno Setup의 파일 연결 예제도 값만 지운다).
+  - `HKCU`만 읽고 쓴다. 전체 사용자(`HKLM`)의 기본값은 건드리지 않으므로, 현재 사용자의 기본값을 지우면 그 값이 다시 보인다.
+- **`IRegistryAccess.DeleteValue(keyPath, name)`** 를 더했다 — 값 하나만 지운다(키와 다른 값은 남는다). 키나 값이 없으면 아무것도 하지 않는다.
+- **셸에 알리기:** 바꾼 뒤 `SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, NULL, NULL)`을 부른다(App `ShellChangeNotifier`). 부르지 않으면
+  다시 시작할 때까지 바뀐 것이 반영되지 않을 수 있다(File Types). 앱이 직접 알리므로 설치 스크립트에 `ChangesAssociations`는 두지 않는다.
+- **앱 쪽 처리:** `App.RunRegistrationRequest` → `ChangeFileAssociation(isRegister, isSilent)`. 탐색기 메뉴(`ChangeShellMenu`)와 같은
+  예외(권한·보안·입출력·`InvalidOperationException`)를 `TryChangeRegistry`가 잡아 로그에 남기고 종료 코드 1로 끝낸다.
+- **Windows의 기본 앱 선택 (제약):** Microsoft 문서는 "The choice of default should be user driven"이라고만 하고, 사용자가 이미 고른 앱이
+  있을 때 확장자 기본값이 어떻게 되는지는 읽은 문서에 없었다. 그런 PC에서의 동작은 **확인하지 않았다**(05 22-2). 2026-11-30 이 PC의 `.md`는
+  사용자가 고른 앱(`…\Explorer\FileExts\.md\UserChoice`)도, `HKCU`·`HKLM`의 기본값도 없고 `OpenWithProgids`에 다른 편집기 하나만 있었다.
+- **알려진 한계:** ① 설치 폴더를 바꿔 다시 설치하면서 체크를 끄면 여는 명령이 옛 exe를 가리킨 채 남는다(우클릭 메뉴의 "다시 등록할까요?"에
+  해당하는 확인이 없다 — 01 F-46 범위 밖). ② ProgID가 하나라, 포터블 exe로 등록한 연결도 설치본을 제거하면 함께 지워진다.
+  ③ 되돌리는 이전 기본값의 앱이 그사이 제거됐어도 그 값을 그대로 되돌린다. ④ 전체 사용자(관리자 권한) 설치를 제거할 때의 `--unassociate`는
+  제거 프로그램을 돌린 계정의 `HKCU`에 한다(`--unregister`와 같다, §15.1).
+- **테스트:** `FileAssociationServiceTests` — §8.4와 같은 테스트 전용 루트에 실제로 쓰고 지운다. 실제 `Software\Classes`는 건드리지 않는다.
+
 ## 9. 명령줄 인수
 
 ```
 MDFileViewer.exe [<폴더 또는 md 파일 경로>]
 MDFileViewer.exe --register
 MDFileViewer.exe --unregister
+MDFileViewer.exe --associate
+MDFileViewer.exe --unassociate
 ```
 
-- 해석 결과는 `StartupRequest`: `None` / `OpenFolder(path)` / `OpenFile(path)` / `Register` / `Unregister` / `InvalidPath(raw)`.
+- 해석 결과는 `StartupRequest`: `None` / `OpenFolder(path)` / `OpenFile(path)` / `Register` / `Unregister` / `Associate` / `Unassociate` / `InvalidPath(raw)`.
+- `--associate`/`--unassociate`(§8.5)도 `--register`/`--unregister`처럼 메인 창 없이 처리하고 종료 코드(0 성공, 1 실패)로 끝낸다. `--silent`도 같다.
 - 보정 규칙: 앞뒤 따옴표 제거 → `X:"` 형태는 `X:\`로 바꿈 → `Path.GetFullPath`로 절대 경로화.
 - 알 수 없는 옵션(`--`로 시작)과 두 번째 이후 경로는 쓰지 않고 `IgnoredArguments`로 돌려준다(호출자가 로그에 남긴다).
 - md가 아닌 파일 경로를 받으면 실패로 끝내지 않고 그 파일이 있는 폴더를 연다(`OpenFolder`). 탐색기 메뉴는 md 파일에만 붙으므로 손으로 넘긴 경우뿐이다.
@@ -570,6 +616,8 @@ MDFileViewer.exe --unregister
 | `ViewerStylesheetFileName` | `viewer.css` | 문서 스타일 |
 | `ShellVerbKeyName` | `MDFileViewer` | 레지스트리 verb 키 이름 |
 | `ShellMenuText` | `MDFileViewer로 열기` | 우클릭 메뉴 문구 |
+| `MarkdownProgId` | `MDFileViewer.Markdown` | md 파일 연결의 ProgID — 레지스트리 키 이름 (§8.5). 배포 뒤에는 바꾸지 않는다 |
+| `MarkdownTypeName` | `Markdown 문서` | md 파일 형식 설명 (§8.5) |
 | `LogRetentionDays` | 7 | 로그 파일 보관 일수 |
 | `WorkAreaFillRatio` | 0.9 | 시작 창이 모니터 작업 영역에 들어가지 않을 때 줄이는 비율 (§4.2, 03 §2.1) |
 | `ZoomStepTolerance` | 0.001 | 줌 단계 비교 허용 오차 (§17.2) |
@@ -644,6 +692,7 @@ WebView2에만 쓰는 값은 App의 `WebViewHost` 안에 이름 있는 상수로
 | `DisplayFormat` | 크기(B·KB·MB, 반올림 후 단위 결정 — 1,048,575 B는 `1 MB`), 시간대 변환, 인코딩·줄 끝 표기 |
 | Mvvm (`BulkObservableCollection`, `RelayCommand<T>`) | 한 번의 Reset 알림, 재진입 방지, 매개변수 형 변환·실행 가능 여부 |
 | `ShellIntegrationService` | 키 경로와 명령 문자열 생성, 상태 판별(가짜 `IRegistryAccess`) |
+| `FileAssociationService` | ProgID·확장자 값, 다른 앱의 값 보존, 이전 기본값 되돌리기, 다시 등록, 중간 실패 시 되돌리기·되돌리기 실패 알림 (§8.5) |
 | `JsonSettingsStore` | 왕복 저장, 누락 필드 기본값, 손상 파일 → `.bak` + 기본값 |
 
 - **테마 사전 (2026-11-22):** `ThemeDictionaryTests`가 앱 프로젝트의 `Themes/Light.xaml`·`Dark.xaml`을 레포에서 직접 읽어(`RepositoryPaths.Root`) 03 §4 토큰과 비교한다 —
@@ -742,9 +791,16 @@ dotnet run --project src/MDFileViewer -- "D:\Docs"
     설치 스크립트가 레지스트리를 직접 쓰지 않는다 — 키 목록은 앱(§8) 한 곳에만 둔다. `runasoriginaluser`는 전체 사용자(관리자 권한) 설치에서도
     설치하는 사람의 `HKCU`에 등록되게 한다. 덮어 설치는 지난번 선택에서 시작한다(Inno Setup 기본 `UsePreviousTasks=yes`). 체크를 꺼도 이미 있는
     등록을 지우지 않는다. 등록이 실패해도(종료 코드 1) 설치는 계속된다 — 앱의 `⋯` 메뉴로 다시 등록할 수 있다.
+  - **md 파일 기본 프로그램 등록 (2026-11-30, 01 F-46, §8.5, 05 22-1):** `[Tasks]`의 `mdassoc` — `Flags: unchecked`라 처음에는 꺼져 있다
+    (탐색기 메뉴와 반대 — md 파일을 여는 앱을 바꾸는 일이라 고른 사람에게만 한다). 켜져 있으면 `[Run]`에서
+    `MDFileViewer.exe --associate --silent`를 부른다(플래그는 `--register` 줄과 같다, `Tasks: mdassoc`). `[UninstallRun]`은 작업 조건 없이
+    `--unassociate --silent`를 부른다(`RunOnceId: "UnassociateMarkdown"`) — 등록한 적이 없으면 아무것도 바꾸지 않는다.
+    탐색기 메뉴와 같은 이유로 `[Registry]` 항목을 쓰지 않고(키 목록은 앱 한 곳), 셸에 알리는 일도 앱이 하므로 `ChangesAssociations`를 두지 않는다
+    (Inno Setup FAQ의 파일 연결 예제는 `[Registry]` 5줄 + `ChangesAssociations=yes`다 — 같은 일을 앱이 한다).
+    2026-11-30 이 PC의 Inno Setup 6으로 임시 폴더에 컴파일해 성공을 확인했다(설치 화면을 띄워 보지는 않았다).
   - **스크립트의 한글 문구:** `setup.iss`는 ASCII만 쓴다(04 §4). 스크립트가 더하는 한글 문구는 `installer\Korean.custom.isl`(UTF-8 BOM,
     `[CustomMessages]`)에 두고 `MessagesFile: "compiler:Languages\Korean.isl,Korean.custom.isl"`로 읽어 `{cm:ShellMenuTask}`처럼 쓴다.
-    `InstallerScriptTests`가 스크립트가 ASCII인지, 메시지 파일에 BOM과 두 문구가 있는지, 작업·실행 줄의 모양을 확인한다.
+    `InstallerScriptTests`가 스크립트가 ASCII인지, 메시지 파일에 BOM과 문구(`ShellMenuTask`·`ShellMenuGroup`·`AssociateTask`)가 있는지, 작업·실행·제거 줄의 모양을 확인한다.
     2026-11-24 이 PC의 Inno Setup 6으로 임시 폴더에 컴파일해 성공을 확인했다(설치 화면을 띄워 보지는 않았다).
   - `AppId`는 업그레이드 식별자라 바꾸지 않는다.
   - **실행 중 확인 (2026-11-22, 05 9-7):** `AppMutex=MDFileViewer.Instance.<AppId>` — 이 이름의 뮤텍스가 있으면 설치·제거 프로그램이 "앱을 모두 닫고 확인을 누르라"고 안내하고, 취소하면 끝낸다(Inno Setup 도움말 `AppMutex`). 앱은 메인 창을 띄우는 실행에서만 시작할 때 이 뮤텍스를 만들어 끝날 때까지 쥔다(`App._instanceMutex`, 이름은 `AppConstants.InstanceMutexName`). `--register`·`--unregister` 실행은 만들지 않는다 — 제거 프로그램이 부르는 `--unregister --silent`와 겹치지 않게. 권한이 다른 실행이 먼저 만든 뮤텍스라 열지 못하면(`NamedMutex.TryOpen`이 `null`) 뮤텍스 없이 창을 띄운다 — 먼저 켜진 창이 뮤텍스를 쥐고 있어 설치 프로그램의 확인은 그대로 걸리고, 그 창만 닫히면 남은 창은 확인에 잡히지 않는다(알려진 한계, 2026-11-23). 이름이 같은지는 `InstallerScriptTests`가 확인한다. 이 확인이 없을 때는 앱을 켠 채 제거하면 잠긴 파일을 지우지 못해 "일부를 삭제할 수 없었다" 경고와 함께 설치 폴더가 남았다(사용자 보고). 포터블 exe나 개발 빌드가 켜져 있어도 같은 안내가 나온다(같은 뮤텍스). 조용한 제거(`/VERYSILENT`)에서 어떻게 되는지는 도움말에 없어 확인하지 않았다.
@@ -1597,3 +1653,4 @@ WebView2의 찾기 API(`CoreWebView2.Find`)를 기본 찾기 창 없이 쓰고, 
 - 2026-11-26: §17.26 편집기 → 미리보기 줄 단위 스크롤 동기화(`SyncScrollAsync`, `syncToLine`), §17.27 목차가 읽는 곳을 따라가기(`GetReadingPositionAsync`, `OutlineViewModel.ActiveHeading`), §17.28 표 편집 도우미(`TableEditor`) (01 F-36~F-38). §17.1 스크롤 동기화 고침.
 - 2026-11-26: 2차 코드 리뷰 반영 — §17.24 존재 확인과 폴더 훑기를 함께, 여러 창의 기록 잇기, `PathScope`; §17.25 줄 번호 순서를 가정하지 않음.
 - 2026-11-26: §17.24 최근 문서·최근 폴더(`RecentList`, `AppSettings.Recent`), §17.25 검색 결과의 줄로 이동(`data-line`, `ScrollToLineAsync`) (01 F-34·F-35).
+- 2026-11-30: §8.5 md 파일 연결(`FileAssociationService`, `IRegistryAccess.DeleteValue`, `ShellChangeNotifier`), §9 `--associate`/`--unassociate`, §12 상수 2개, §14 테스트 표, §15.1 설치 작업 `mdassoc`(기본 꺼짐)과 제거 시 해제 (01 F-46). 리뷰 반영 — 되돌리기 실패를 원래 실패와 묶어 알림, 다시 등록 실패는 되돌리지 않음, 낡은 이전 기본값 지우기.

@@ -241,4 +241,13 @@ public static class AppConstants
     public const string ShellVerbKeyName = "MDFileViewer";
 
     public const string ShellMenuText = "MDFileViewer로 열기";
+
+    /// <summary>
+    /// md 파일을 이 앱에 연결할 때 쓰는 파일 형식 이름(ProgID) — <c>HKCU\Software\Classes</c> 아래의 키 이름 (01 F-46, 02 §8.5).
+    /// 한번 배포한 뒤에는 바꾸지 않는다 — 바꾸면 옛 이름으로 등록한 연결을 해제가 찾지 못한다.
+    /// </summary>
+    public const string MarkdownProgId = "MDFileViewer.Markdown";
+
+    /// <summary>탐색기 "유형" 열에 보이는 md 파일 형식 설명 (02 §8.5).</summary>
+    public const string MarkdownTypeName = "Markdown 문서";
 }

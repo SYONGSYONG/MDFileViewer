@@ -14,7 +14,7 @@ using Microsoft.Web.WebView2.Core;
 namespace MDFileViewer;
 
 /// <summary>
-/// 탐색기 메뉴 등록·해제(01 F-13), 도움말 창(01 F-12), 릴리즈 노트 창(01 F-24), 정보(03 §3) — 메인 창 툴바·`⋯`·`F1`과 명령줄에서 쓴다.
+/// 탐색기 메뉴 등록·해제(01 F-13), md 파일 연결 등록·해제(01 F-46), 도움말 창(01 F-12), 릴리즈 노트 창(01 F-24), 정보(03 §3) — 메인 창 툴바·`⋯`·`F1`과 명령줄에서 쓴다.
 /// </summary>
 public partial class App
 {
@@ -61,30 +61,45 @@ public partial class App
         }
     }
 
+    /// <summary>
+    /// 창을 띄우지 않고 끝나는 요청(탐색기 메뉴·md 파일 연결의 등록·해제)이면 처리하고 종료 코드를 돌려준다 (02 §9). 아니면 <c>null</c>.
+    /// </summary>
+    private int? RunRegistrationRequest(CommandLineParseResult parsed)
+    {
+        bool? isChanged = parsed.Request switch
+        {
+            StartupRequest.Register => ChangeShellMenu(isRegister: true, owner: null, parsed.IsSilent),
+            StartupRequest.Unregister => ChangeShellMenu(isRegister: false, owner: null, parsed.IsSilent),
+            StartupRequest.Associate => ChangeFileAssociation(isRegister: true, parsed.IsSilent),
+            StartupRequest.Unassociate => ChangeFileAssociation(isRegister: false, parsed.IsSilent),
+            _ => null,
+        };
+        return isChanged switch
+        {
+            null => null,
+            true => ExitCodeSuccess,
+            false => ExitCodeFailure,
+        };
+    }
+
     /// <returns>바꿨으면 <c>true</c>. 결과는 <paramref name="isSilent"/>가 아니면 대화상자로 알린다 (03 §10.2).</returns>
     private bool ChangeShellMenu(bool isRegister, Window? owner, bool isSilent)
     {
-        bool isChanged;
-        try
-        {
-            var shell = CreateShellIntegration();
-            if (isRegister)
+        var isChanged = TryChangeRegistry(
+            () =>
             {
-                shell.Register(Environment.ProcessPath ?? throw new InvalidOperationException("실행 파일 경로를 알 수 없습니다."));
-            }
-            else
-            {
-                shell.Unregister();
-            }
-
-            _logger.Info(isRegister ? "탐색기 메뉴를 등록했습니다." : "탐색기 메뉴를 해제했습니다.");
-            isChanged = true;
-        }
-        catch (Exception exception) when (exception is UnauthorizedAccessException or SecurityException or IOException or InvalidOperationException)
-        {
-            _logger.Error("탐색기 메뉴를 바꾸지 못했습니다.", exception);
-            isChanged = false;
-        }
+                var shell = CreateShellIntegration();
+                if (isRegister)
+                {
+                    shell.Register(CurrentExePath());
+                }
+                else
+                {
+                    shell.Unregister();
+                }
+            },
+            isRegister ? "탐색기 메뉴를 등록했습니다." : "탐색기 메뉴를 해제했습니다.",
+            "탐색기 메뉴를 바꾸지 못했습니다.");
 
         if (!isSilent)
         {
@@ -94,6 +109,62 @@ public partial class App
 
         return isChanged;
     }
+
+    /// <summary>
+    /// md 파일을 두 번 눌렀을 때 이 앱으로 열리게 등록·해제한다 (01 F-46, 02 §8.5). 명령줄(<c>--associate</c>/<c>--unassociate</c>)로만 온다 —
+    /// 설치 파일이 체크 항목을 켰을 때와 제거할 때 부른다.
+    /// </summary>
+    /// <returns>바꿨으면 <c>true</c>. 결과는 <paramref name="isSilent"/>가 아니면 대화상자로 알린다 (03 §10.2).</returns>
+    private bool ChangeFileAssociation(bool isRegister, bool isSilent)
+    {
+        var isChanged = TryChangeRegistry(
+            () =>
+            {
+                var association = new FileAssociationService(new RegistryAccess(RegistryAccess.ClassesRoot));
+                if (isRegister)
+                {
+                    association.Register(CurrentExePath());
+                }
+                else
+                {
+                    association.Unregister();
+                }
+
+                // 알리지 않으면 탐색기가 다시 로그인할 때까지 옛 연결·아이콘을 보여 줄 수 있다
+                ShellChangeNotifier.NotifyAssociationsChanged();
+            },
+            isRegister ? "md 파일 연결을 등록했습니다." : "md 파일 연결을 해제했습니다.",
+            "md 파일 연결을 바꾸지 못했습니다.");
+
+        if (!isSilent)
+        {
+            var message = !isChanged ? UiText.FileAssociationChangeFailed
+                : isRegister ? UiText.FileAssociationRegistered
+                : UiText.FileAssociationUnregistered;
+            MessageDialog.Show(owner: null, UiText.FileAssociationTitle, message, UiText.OkButton, secondaryButtonText: null);
+        }
+
+        return isChanged;
+    }
+
+    // 레지스트리를 바꾸다 날 수 있는 예상한 실패(권한·정책·입출력)는 로그로 남기고 실패로 돌려준다 — 부른 쪽이 사용자에게 알린다
+    private bool TryChangeRegistry(Action change, string doneLog, string failedLog)
+    {
+        try
+        {
+            change();
+            _logger.Info(doneLog);
+            return true;
+        }
+        catch (Exception exception) when (exception is UnauthorizedAccessException or SecurityException or IOException or InvalidOperationException)
+        {
+            _logger.Error(failedLog, exception);
+            return false;
+        }
+    }
+
+    private static string CurrentExePath() =>
+        Environment.ProcessPath ?? throw new InvalidOperationException("실행 파일 경로를 알 수 없습니다.");
 
     // 다른 위치의 exe로 등록돼 있으면(앱 폴더를 옮겼을 때) 다시 등록할지 묻는다. 등록하지 않았으면 묻지 않는다 (01 F-13 P1).
     // "나중에"를 누른 exe 위치에서는 다시 묻지 않는다 — 설치본과 포터블을 함께 쓰면 시작할 때마다 막혔다(2026-11-18 사용자 결정).

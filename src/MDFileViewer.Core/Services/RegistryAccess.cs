@@ -21,6 +21,12 @@ public sealed class RegistryAccess(string rootPath) : IRegistryAccess
         return key?.GetValue(name ?? string.Empty) as string;
     }
 
+    public void DeleteValue(string keyPath, string? name)
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(Combine(keyPath), writable: true);
+        key?.DeleteValue(name ?? string.Empty, throwOnMissingValue: false);
+    }
+
     public void DeleteTree(string keyPath) => Registry.CurrentUser.DeleteSubKeyTree(Combine(keyPath), throwOnMissingSubKey: false);
 
     private string Combine(string keyPath) => rootPath + @"\" + keyPath;

@@ -171,6 +171,23 @@ public sealed class MainViewModelOpenRequestTests
         Assert.Empty(_dialogs.Errors);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AssociateOrUnassociate_IsIgnored(bool isAssociate)
+    {
+        // Arrange — md 기본 프로그램 등록·해제도 실행한 쪽이 직접 처리한다 (01 F-46)
+        var main = await CreateMainAsync();
+        StartupRequest request = isAssociate ? new StartupRequest.Associate() : new StartupRequest.Unassociate();
+
+        // Act
+        await main.OpenRequestAsync(request);
+
+        // Assert
+        Assert.Empty(main.Tabs.Tabs);
+        Assert.Empty(_dialogs.Errors);
+    }
+
     // 문서 읽기·변환은 다른 스레드에서 끝난다 — 보일 때까지 기다린다. 끝내 보이지 않으면 단언이 실패한다
     private async Task WaitUntilShownAsync(string path)
     {

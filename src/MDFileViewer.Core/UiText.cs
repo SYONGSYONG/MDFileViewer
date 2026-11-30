@@ -264,6 +264,13 @@ public static class UiText
     public const string ShellChangeFailed = "탐색기 메뉴를 바꾸지 못했습니다.";
     public const string ShellReregisterFormat = "탐색기 메뉴가 다른 위치의 MDFileViewer({0})로 등록되어 있습니다. 지금 위치로 다시 등록할까요?";
     public const string ReregisterButton = "다시 등록";
+
+    // md 기본 프로그램 등록·해제 결과 — 명령줄로 직접 실행했을 때만 보인다 (01 F-46, 03 §10.2)
+    public const string FileAssociationTitle = "md 파일 연결";
+    public const string FileAssociationRegistered =
+        "md 파일을 MDFileViewer로 열도록 등록했습니다. 다른 앱이 계속 열리면 Windows 설정의 \"기본 앱\"에서 MDFileViewer를 고르세요.";
+    public const string FileAssociationUnregistered = "md 파일 연결을 해제했습니다.";
+    public const string FileAssociationChangeFailed = "md 파일 연결을 바꾸지 못했습니다.";
     public const string LaterButton = "나중에";
 
     public const string WebViewRuntimeMissingTitle = "WebView2 Runtime 필요";

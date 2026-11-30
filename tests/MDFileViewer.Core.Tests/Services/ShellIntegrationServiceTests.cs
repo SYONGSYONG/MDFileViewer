@@ -164,6 +164,8 @@ public sealed class ShellIntegrationServiceTests : IDisposable
 
         public string? GetValue(string keyPath, string? name) => inner.GetValue(keyPath, name);
 
+        public void DeleteValue(string keyPath, string? name) => inner.DeleteValue(keyPath, name);
+
         public void DeleteTree(string keyPath) => inner.DeleteTree(keyPath);
     }
 }

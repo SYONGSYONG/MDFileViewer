@@ -46,6 +46,53 @@ public sealed class InstallerScriptTests
     }
 
     [Fact]
+    public void SetupScript_OffersMarkdownAssociationTaskUncheckedByDefault()
+    {
+        // Arrange
+        var script = ReadScript();
+
+        // Act
+        var task = Assert.Single(script, line => line.StartsWith("Name: \"mdassoc\"", StringComparison.Ordinal));
+
+        // Assert — md 파일을 여는 앱을 바꾸는 일이라 고른 사람에게만 한다(01 F-46). `unchecked`가 빠지면 설치만으로 연결이 바뀐다
+        Assert.Contains("Flags: unchecked", task, StringComparison.Ordinal);
+        Assert.Contains("{cm:AssociateTask}", task, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SetupScript_AssociatesMarkdownThroughTheAppOnlyWhenTaskIsChecked()
+    {
+        // Arrange
+        var script = ReadScript();
+
+        // Act
+        var run = Assert.Single(script, line => line.Contains("--associate", StringComparison.Ordinal) && line.StartsWith("Filename:", StringComparison.Ordinal));
+
+        // Assert — 탐색기 메뉴 등록과 같은 방식: 결과 창 없이, 끝날 때까지 기다리고, 체크했을 때만, 설치하는 사람의 계정에
+        Assert.Contains("Parameters: \"--associate --silent\"", run, StringComparison.Ordinal);
+        Assert.Contains("Tasks: mdassoc", run, StringComparison.Ordinal);
+        Assert.Contains("waituntilterminated", run, StringComparison.Ordinal);
+        Assert.Contains("runasoriginaluser", run, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SetupScript_RemovesMarkdownAssociationOnUninstall()
+    {
+        // Arrange
+        var script = ReadScript();
+
+        // Act
+        var run = Assert.Single(script, line => line.Contains("--unassociate", StringComparison.Ordinal) && line.StartsWith("Filename:", StringComparison.Ordinal));
+
+        // Assert — 제거 뒤에 없는 exe를 가리키는 연결이 남으면 md 파일을 두 번 눌러도 열리지 않는다. 작업 조건은 붙이지 않는다
+        // (체크하지 않고 설치한 뒤 명령줄로 등록했어도 지운다)
+        Assert.Contains("Parameters: \"--unassociate --silent\"", run, StringComparison.Ordinal);
+        Assert.Contains("waituntilterminated", run, StringComparison.Ordinal);
+        Assert.Contains("RunOnceId:", run, StringComparison.Ordinal);
+        Assert.DoesNotContain("Tasks:", run, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void SetupScript_StaysAsciiAndKeepsKoreanTextInUtf8MessagesFile()
     {
         // Arrange
@@ -59,6 +106,7 @@ public sealed class InstallerScriptTests
         Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, messageBytes[..3]);
         Assert.Contains("ShellMenuTask=", messages, StringComparison.Ordinal);
         Assert.Contains("ShellMenuGroup=", messages, StringComparison.Ordinal);
+        Assert.Contains("AssociateTask=", messages, StringComparison.Ordinal);
     }
 
     [Fact]

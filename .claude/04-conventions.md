@@ -10,14 +10,14 @@ MDFileViewer/
 ├── src/
 │   ├── MDFileViewer/               # WPF 앱 → MDFileViewer.exe
 │   │   ├── App.xaml(.cs)           # 구성 루트, 인수 처리, 전역 예외 처리, 설정 읽기·저장
-│   │   ├── App.Shell.cs            # 탐색기 메뉴 등록·해제, 도움말 창, 정보
+│   │   ├── App.Shell.cs            # 탐색기 메뉴·md 파일 연결 등록·해제, 도움말 창, 정보
 │   │   ├── Properties/PublishProfiles/  # 발행 프로필 win-x64-singlefile(포터블)·win-x64-folder(설치 파일)
 │   │   ├── AppPaths.cs             # %LOCALAPPDATA% 아래 로그·WebView2 폴더, 리소스 폴더 경로
 │   │   ├── app.manifest            # 모니터별 DPI(Per-Monitor V2), 실행 수준 asInvoker (02 §4.2)
 │   │   ├── Views/                  # MainWindow(.Editing·.Formatting·.Replace·.Menus·.Drop·.Find·.Outline 부분 파일), HelpWindow, 대화상자(MessageDialog, TextInputDialog)
 │   │   ├── Controls/               # MarkdownView(WebView2 래퍼), 변환기. 편집기(AvalonEdit)는 MainWindow에 직접 둔다
 │   │   ├── Services/               # ThemeService, SystemThemeSource, DialogService, ShellLauncher, WebViewHost(.Find·.Output 부분 파일), WindowFitter,
-│   │   │                           # AvalonTextBuffer(탭 편집 버퍼), MarkdownHighlighting(xshd 읽기)
+│   │   │                           # AvalonTextBuffer(탭 편집 버퍼), MarkdownHighlighting(xshd 읽기), ShellChangeNotifier(파일 연결 변경 알림)
 │   │   ├── Themes/                 # Light.xaml, Dark.xaml(색상 토큰), Controls.xaml(공통 스타일)
 │   │   ├── Highlighting/           # Markdown-Light.xshd, Markdown-Dark.xshd
 │   │   └── Assets/                 # 앱 아이콘
@@ -204,3 +204,4 @@ C# 규칙(`rules/ecc/csharp`)이 ".NET 관례를 따른다"고 정하고 있고 
 - 2026-11-24: §1 폴더 구조에 `TextInputDialog`, `installer/Korean.custom.isl`(UTF-8 BOM — `setup.iss`의 ASCII 규칙을 지키기 위한 한글 문구 파일) 반영.
 - 2026-11-24: §1 폴더 구조에 `MainWindow.Formatting.cs`·`MainWindow.Replace.cs` 반영.
 
+- 2026-11-30: §1 폴더 구조에 `ShellChangeNotifier`, `App.Shell.cs` 설명에 md 파일 연결 반영 (01 F-46).

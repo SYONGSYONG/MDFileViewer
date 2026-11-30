@@ -8,6 +8,8 @@ public static class CommandLineParser
     private const string OptionPrefix = "--";
     private const string RegisterOption = "--register";
     private const string UnregisterOption = "--unregister";
+    private const string AssociateOption = "--associate";
+    private const string UnassociateOption = "--unassociate";
     private const string SilentOption = "--silent";
     private const char Quote = '"';
 
@@ -75,6 +77,16 @@ public static class CommandLineParser
         if (argument.Equals(UnregisterOption, StringComparison.OrdinalIgnoreCase))
         {
             return new StartupRequest.Unregister();
+        }
+
+        if (argument.Equals(AssociateOption, StringComparison.OrdinalIgnoreCase))
+        {
+            return new StartupRequest.Associate();
+        }
+
+        if (argument.Equals(UnassociateOption, StringComparison.OrdinalIgnoreCase))
+        {
+            return new StartupRequest.Unassociate();
         }
 
         return null;

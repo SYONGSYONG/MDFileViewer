@@ -180,6 +180,34 @@ public sealed class CommandLineParserTests
         Assert.Empty(result.IgnoredArguments);
     }
 
+    [Theory]
+    [InlineData("--associate")]
+    [InlineData("--ASSOCIATE")]
+    public void Parse_AssociateOption_ReturnsAssociate(string option)
+    {
+        // Act — 01 F-46: 설치 파일이 md 기본 프로그램 등록을 앱에 맡긴다
+        var result = CommandLineParser.Parse([option, "--silent"], Environment.CurrentDirectory);
+
+        // Assert
+        Assert.IsType<StartupRequest.Associate>(result.Request);
+        Assert.True(result.IsSilent);
+        Assert.Empty(result.IgnoredArguments);
+    }
+
+    [Fact]
+    public void Parse_UnassociateOption_WinsOverPath()
+    {
+        // Arrange — md 파일 경로와 함께 와도 창을 띄우지 않는 동작이 우선한다
+        using var temp = new TempDirectory();
+        var file = temp.CreateFile("guide.md");
+
+        // Act
+        var result = CommandLineParser.Parse([file, "--unassociate"], Environment.CurrentDirectory);
+
+        // Assert
+        Assert.IsType<StartupRequest.Unassociate>(result.Request);
+    }
+
     [Fact]
     public void Parse_WithoutSilent_IsNotSilent()
     {

@@ -58,6 +58,9 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 ; Checked by default (no "unchecked" flag). An update install starts from the previous choice (UsePreviousTasks).
 ; Unchecking it does not remove an existing entry - the app menu does that.
 Name: "shellmenu"; Description: "{cm:ShellMenuTask}"; GroupDescription: "{cm:ShellMenuGroup}"
+; Unchecked by default: it changes which app opens .md files, so only people who pick it get it.
+; Unchecking it later does not remove an existing association - uninstall (or MDFileViewer.exe --unassociate) does.
+Name: "mdassoc"; Description: "{cm:AssociateTask}"; GroupDescription: "{cm:ShellMenuGroup}"; Flags: unchecked
 
 [Files]
 Source: "{#MyPublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -70,10 +73,16 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 ; Add the Explorer context menu entry (HKCU). The app owns the registry layout, so Setup asks the app to do it.
 ; runasoriginaluser: in an elevated all-users install the entry must still go to the HKCU of the person installing.
 Filename: "{app}\{#MyAppExeName}"; Parameters: "--register --silent"; Flags: runhidden waituntilterminated runasoriginaluser; Tasks: shellmenu
+; Make this app the one that opens .md/.markdown files (HKCU). Same pattern as above: the app owns the key list and
+; tells Explorer the associations changed, so no [Registry] entries and no ChangesAssociations here.
+Filename: "{app}\{#MyAppExeName}"; Parameters: "--associate --silent"; Flags: runhidden waituntilterminated runasoriginaluser; Tasks: mdassoc
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
 ; Remove the Explorer context menu entry (HKCU) before the files go. --silent suppresses the result box.
 Filename: "{app}\{#MyAppExeName}"; Parameters: "--unregister --silent"; Flags: runhidden waituntilterminated; RunOnceId: "UnregisterShellMenu"
+; Remove the .md association too, or double-clicking a .md file would point at an exe that is gone.
+; Does nothing when the association was never made; restores the previous per-user default when there was one.
+Filename: "{app}\{#MyAppExeName}"; Parameters: "--unassociate --silent"; Flags: runhidden waituntilterminated; RunOnceId: "UnassociateMarkdown"
 
 ; User data under %LOCALAPPDATA%\MDFileViewer and %APPDATA%\MDFileViewer (logs, WebView2 data, settings) is left on uninstall on purpose.
