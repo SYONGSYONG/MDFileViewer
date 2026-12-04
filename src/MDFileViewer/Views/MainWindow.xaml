@@ -372,7 +372,17 @@
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
                 <Border BorderBrush="{DynamicResource Border.Subtle}" BorderThickness="0,0,0,1">
-                    <StackPanel Orientation="Horizontal">
+                    <DockPanel LastChildFill="False">
+                        <!-- 새로고침 (01 F-02, 03 §2.9): F5와 같다. 감시가 안 되는 위치·드라이브 목록을 다시 읽을 길을 화면에 보인다. 트리 화면에서만 -->
+                        <Button DockPanel.Dock="Right" Style="{StaticResource ToolbarButton}" Width="24" Height="24" Margin="0,0,4,0"
+                                Foreground="{DynamicResource Text.Secondary}"
+                                Command="{Binding RefreshCommand}"
+                                Visibility="{Binding IsSearchViewActive, Converter={StaticResource BoolToVisibility}, ConverterParameter={x:Static controls:VisibilityParameters.Invert}}"
+                                ToolTip="{x:Static core:UiText.RefreshTreeToolTip}"
+                                AutomationProperties.Name="{x:Static core:UiText.RefreshTreeToolTip}"
+                                AutomationProperties.AutomationId="RefreshTreeButton">
+                            <TextBlock Style="{StaticResource IconText}" FontSize="12" Text="{x:Static themes:IconGlyphs.Refresh}" />
+                        </Button>
                         <RadioButton x:Name="TreeTab" Style="{StaticResource NavigationTab}" GroupName="NavigationView" IsChecked="True"
                                      Content="{x:Static core:UiText.NavigationTreeTab}" Checked="OnTreeTabChecked"
                                      AutomationProperties.AutomationId="NavigationTreeTab" />
@@ -380,7 +390,7 @@
                                      Content="{x:Static core:UiText.NavigationSearchTab}" Checked="OnSearchTabChecked"
                                      ToolTip="{x:Static core:UiText.NavigationSearchTabToolTip}"
                                      AutomationProperties.AutomationId="NavigationSearchTab" />
-                    </StackPanel>
+                    </DockPanel>
                 </Border>
 
             <!-- 트리 (01 F-02·F-03·F-16): 즐겨찾기 · 내 PC. 하위 폴더가 수만 개인 폴더(예: WinSxS)도 멈추지 않도록 가상화한다 -->

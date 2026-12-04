@@ -950,6 +950,18 @@ dotnet run --project src/MDFileViewer -- "D:\Docs"
   `SynchronizationContext`(WPF 디스패처)로 넘기고, `AutoRefreshDelay`(0.5초) 디바운스 뒤 `ReloadChildrenAsync`를 한다. md 아닌 파일만 바뀐 경우에도 다시 읽지만,
   목록이 같으면 컬렉션을 바꾸지 않으므로(§7.1) 화면은 그대로다. 앱이 선택을 옮긴 노드가 다시 읽기로 Reset 되면 `MainViewModel`이 다시 고른다(`F5`와 같은 이유).
   다시 고를지는 `F5`와 같은 기준으로 정한다(2026-11-22 수정): 다시 읽은 뒤 선택이 원래 노드에 있거나 **다시 읽은 폴더에 가 있으면** 다시 고른다. 원래 노드일 때만 고르던 때는 실제 화면에서 WPF가 선택을 그 폴더로 옮긴 뒤라 늘 건너뛰었고, 고른 파일 대신 폴더가 선택되며 트리가 그 폴더 행으로 튀었다 — 형제 1,400개인 폴더 안쪽 파일에서 형제 폴더 하나가 생기자 재현됐다(E2E `CrowdedFolderTests`). 단위 테스트는 화면 트리의 선택 이동을 흉내 내 확인한다(`AutoRefresh_WhenViewMovesSelectionToReloadedFolder_RequestsReselectingFile`).
+- 접었다 다시 펼치기(2026-12-04): 접으면 `TreeNodeViewModel.MarkNeedsReloadOnExpand`가 그 폴더와 아래로 자식을 읽은 폴더들에 "다시 펼칠 때 다시 읽기"를
+  표시한다(감시가 멈춘 동안의 변경을 놓치므로). `OnNodeExpanded`는 표시가 있는 폴더(그 폴더와 펼쳐 둔 채인 하위 폴더)를 `AutoRefreshAsync`로 다시 읽고 — 선택 유지도
+  자동 새로고침과 같다 — 표시가 없으면 전처럼 `EnsureChildrenLoadedAsync`(이미 읽었으면 다시 읽지 않음). 앱이 펼치는 경로(`ExpandAsync` — 시작 폴더·주소 표시줄·링크)도
+  표시가 있으면 다시 읽은 뒤 다음 단계를 찾는다. 부모가 다시 읽으며 접힌 노드를 다시 쓰면(`PrepareForReuse`) 자식 읽기가 처음으로 돌아가므로 표시도 지운다.
+  하위 폴더들의 다시 읽기는 부모를 기다리지 않고 함께 시작한다 — 부모 다시 읽기로 트리에서 빠진 노드의 읽기는 버려질 뿐이고, 그 노드로는 선택을 되돌리지 않는다
+  (`AutoRefreshAsync`의 `IsAttached` 확인 — 복원은 부모 몫).
+  "즐겨찾기"·"내 PC"는 감시하지 않아 자신은 표시하지 않지만, 접으면 그 아래 펼쳐 둔 폴더에는 표시한다(리뷰 HIGH 반영). 어떤 경로로든 다시 읽으면(`ReloadChildrenAsync` — `F5`·자동 새로고침) 표시를 지운다.
+  **알고 둔 것(리뷰 2026-12-04):** ① 접었다 펼 때마다 그 폴더를 다시 읽고, 다시 쓰는 접힌 하위 폴더마다 펼침 화살표 확인(`HasChildrenAsync`)도 다시 한다 —
+  하위 폴더가 수만 개인 폴더·느린 네트워크 공유에서는 펼치기가 전보다 무겁다(목록은 전에 읽은 것을 먼저 보여 주므로 멈추지는 않는다). 정확함을 택했고, 느리다는
+  보고가 있으면 최소 간격이나 폴더 수정 시각 비교를 넣는다. ② 접어 둔 폴더 안에 선택이 있고 그 폴더가 바뀌었으면 펼치는 순간 선택을 되돌린다 — 자동 새로고침과 같은 동작이다.
+  ③ 처음 읽는 중에 접었다 펴면 한 번 더 읽는다(앞 읽기는 `IsCurrentLoad`로 버려져 결과는 맞다). ④ 빠르게 접고 펴기·다시 읽는 중 `F5`가 겹치는 경합은 `BeginLoad`/`IsCurrentLoad`에 기대며 따로 테스트하지 않았다.
+- 새로고침 버튼(2026-12-04): 탐색 패널 머리 오른쪽 끝, `MainViewModel.RefreshCommand`(`F5`)에 묶는다. 검색 화면에서는 숨긴다(`IsSearchViewActive`).
 - 열린 문서: 활성 탭 파일만 감시한다(다른 탭은 전환할 때 다시 읽는다). 알림이 오면 메타데이터(크기·수정 시각)를 읽어 마지막으로 읽거나 저장한 값과 같으면
   무시한다 — 앱이 직접 저장한 변경과 같은 내용의 중복 알림을 거른다.
 
@@ -1671,4 +1683,5 @@ WebView2의 찾기 API(`CoreWebView2.Find`)를 기본 찾기 창 없이 쓰고, 
 - 2026-11-26: 2차 코드 리뷰 반영 — §17.24 존재 확인과 폴더 훑기를 함께, 여러 창의 기록 잇기, `PathScope`; §17.25 줄 번호 순서를 가정하지 않음.
 - 2026-11-26: §17.24 최근 문서·최근 폴더(`RecentList`, `AppSettings.Recent`), §17.25 검색 결과의 줄로 이동(`data-line`, `ScrollToLineAsync`) (01 F-34·F-35).
 - 2026-11-30: §8.5 md 파일 연결(`FileAssociationService`, `IRegistryAccess.DeleteValue`, `ShellChangeNotifier`), §9 `--associate`/`--unassociate`, §12 상수 2개, §14 테스트 표, §15.1 설치 작업 `mdassoc`(기본 꺼짐)과 제거 시 해제 (01 F-46). 리뷰 반영 — 되돌리기 실패를 원래 실패와 묶어 알림, 다시 등록 실패는 되돌리지 않음, 낡은 이전 기본값 지우기.
+- 2026-12-04: §17.6 접었다 다시 펼치면 다시 읽기(`MarkNeedsReloadOnExpand`), 탐색 패널 머리의 새로고침 버튼 (01 F-02·F-18).
 - 2026-12-04: §15.3 CI와 자동 배포 — PR·main 빌드·Core 테스트, main에서 새 버전이면 설치 파일·매뉴얼을 GitHub Release로 (사용자 결정).
