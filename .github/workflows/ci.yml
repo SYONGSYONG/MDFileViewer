@@ -1,0 +1,120 @@
+# CI·배포 (.claude/02-specs.md §15.3, 2026-12-04 사용자 결정)
+# - PR(모든 브랜치)·main push: 앱 빌드 + Core 단위 테스트. E2E(FlaUI)는 화면이 필요해 돌리지 않는다.
+# - main push(PR 머지 포함): Directory.Build.props의 <Version>에 해당하는 태그 v<버전>이 아직 없을 때만
+#   설치 파일을 만들어 GitHub Release에 올린다. 버전을 올린 커밋이 곧 배포 신호다 — 같은 버전으로 다시 올리지 않는다.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  APP_PROJECT: src/MDFileViewer/MDFileViewer.csproj
+  CORE_TESTS: tests/MDFileViewer.Core.Tests/MDFileViewer.Core.Tests.csproj
+
+jobs:
+  build-test:
+    # 도구 목록(InnoSetup·.NET 10 SDK·gh)을 확인한 이미지로 고정한다 — windows-latest가 바뀌어도 그대로 돈다
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          # 러너 기본 SDK는 더 새 버전(11.x)일 수 있다. 로컬과 같은 .NET 10 SDK로 빌드한다
+          dotnet-version: 10.0.x
+      - name: 앱 빌드 (Release)
+        run: dotnet build ${{ env.APP_PROJECT }} -c Release
+      - name: Core 단위 테스트
+        run: dotnet test ${{ env.CORE_TESTS }} -c Release --logger "console;verbosity=normal"
+
+  release:
+    needs: build-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    permissions:
+      contents: write
+    # 머지가 잇따라도 같은 버전을 두 번 만들지 않게 차례로 돈다
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: 버전 읽기와 배포 여부
+        id: version
+        run: |
+          # 버전의 출처는 Directory.Build.props 하나다(publish-setup.bat과 같다). msbuild 오류 줄이 섞이면 숫자·점만 받는다
+          $version = (dotnet msbuild $env:APP_PROJECT -nologo -getProperty:Version).Trim()
+          if ($version -notmatch '^\d+(\.\d+)+$') { throw "버전을 읽지 못했습니다: '$version'" }
+          $tag = "v$version"
+          git ls-remote --exit-code --tags origin "refs/tags/$tag" | Out-Null
+          $exists = $LASTEXITCODE -eq 0
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "publish=$(-not $exists)".ToLower() >> $env:GITHUB_OUTPUT
+          if ($exists) { Write-Host "태그 $tag 가 이미 있어 배포하지 않습니다. 배포하려면 Directory.Build.props의 <Version>을 올리세요." }
+          else { Write-Host "새 버전 $version — 설치 파일을 만들어 배포합니다." }
+          exit 0
+
+      - name: 앱 발행 (자체 포함 폴더)
+        if: steps.version.outputs.publish == 'true'
+        run: dotnet publish $env:APP_PROJECT -p:PublishProfile=win-x64-folder
+
+      - name: 설치 파일 만들기 (Inno Setup)
+        if: steps.version.outputs.publish == 'true'
+        run: |
+          # 러너는 Chocolatey로 Inno Setup 6을 설치한다. 설치 경로는 문서에 없어 publish-setup.bat과 같은 순서로 찾는다
+          $candidates = @(
+            "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
+          )
+          $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) { $iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source }
+          if (-not $iscc) { throw "Inno Setup 6(ISCC.exe)을 찾지 못했습니다: $($candidates -join ', ')" }
+          & $iscc "/DMyAppVersion=${{ steps.version.outputs.version }}" installer/setup.iss
+          if ($LASTEXITCODE -ne 0) { throw "설치 파일 컴파일 실패 (ISCC 종료 코드 $LASTEXITCODE)" }
+
+      - name: 릴리즈 노트와 올릴 파일 준비
+        if: steps.version.outputs.publish == 'true'
+        run: |
+          $version = "${{ steps.version.outputs.version }}"
+          $setup = "ReleaseSetup/MDFileViewer-Setup-$version.exe"
+          if (-not (Test-Path $setup)) { throw "설치 파일이 없습니다: $setup" }
+          Copy-Item docs/manual.md "ReleaseSetup/manual_$version.md"
+
+          # 앱 안의 릴리즈 노트에서 이 버전 절(## <버전> ~ 다음 ## 앞)만 Release 본문으로 쓴다. 없으면 배포를 멈춘다 — 노트를 빠뜨린 배포를 막는다
+          $lines = Get-Content src/MDFileViewer.Core/Resources/release-notes.md -Encoding utf8
+          $start = [Array]::FindIndex($lines, [Predicate[string]]{ param($l) $l.Trim() -eq "## $version" })
+          if ($start -lt 0) { throw "release-notes.md에 '## $version' 절이 없습니다" }
+          $end = [Array]::FindIndex($lines, $start + 1, [Predicate[string]]{ param($l) $l.StartsWith('## ') })
+          if ($end -lt 0) { $end = $lines.Length }
+          if ($end -le $start + 1) { throw "release-notes.md의 '## $version' 절이 비어 있습니다" }
+          $lines[($start + 1)..($end - 1)] | Set-Content ReleaseSetup/notes.md -Encoding utf8
+
+      - name: GitHub Release 만들기
+        if: steps.version.outputs.publish == 'true'
+        run: |
+          $version = "${{ steps.version.outputs.version }}"
+          gh release create "${{ steps.version.outputs.tag }}" `
+            "ReleaseSetup/MDFileViewer-Setup-$version.exe" `
+            "ReleaseSetup/manual_$version.md" `
+            --target "$env:GITHUB_SHA" `
+            --title "MDFileViewer $version" `
+            --notes-file ReleaseSetup/notes.md
+          if ($LASTEXITCODE -ne 0) { throw "Release를 만들지 못했습니다 (gh 종료 코드 $LASTEXITCODE)" }

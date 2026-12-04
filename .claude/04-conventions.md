@@ -36,6 +36,7 @@ MDFileViewer/
 │   └── MDFileViewer.E2ETests/      # FlaUI(UIA3) UI 자동화 E2E
 ├── docs/
 │   └── manual.md                   # 사용법 매뉴얼(사용자용, 2026-11-18). 개발 문서는 .claude/에 둔다
+├── .github/workflows/ci.yml        # CI·자동 배포 (02 §15.3, 2026-12-04 사용자 요청으로 추가)
 ├── installer/
 │   ├── setup.iss                   # Inno Setup 설치 파일 스크립트 (02 §15.1). ASCII만
 │   └── Korean.custom.isl           # 스크립트가 더하는 한글 문구 [CustomMessages]. UTF-8 BOM (02 §15.1)
@@ -139,6 +140,8 @@ C# 규칙(`rules/ecc/csharp`)이 ".NET 관례를 따른다"고 정하고 있고 
 - **브랜치:** `main`은 항상 빌드·테스트가 통과하는 상태를 유지한다. 작업은 `feature/<요약>`, `fix/<요약>`에서 한다.
 - **커밋 메시지:** `<type>: <설명>` — type은 `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `perf`, `ci`. 설명은 한국어로 쓴다.
 - **커밋·푸시:** 사용자가 요청할 때만 한다.
+- **배포(2026-12-04):** main에 버전을 올린 커밋이 들어가면 CI가 GitHub Release를 만든다(02 §15.3). 버전을 올릴 때는 `Directory.Build.props`의 `<Version>`과
+  `release-notes.md`의 `## <버전>` 절을 같은 커밋에 넣는다. 버전을 올리지 않은 머지는 배포하지 않는다.
 - **`.gitignore`:** `bin/`, `obj/`, `publish/`, `.vs/`, `*.user`, `TestResults/`, 커버리지 보고서, `.claude/settings.local.json`,
   배포 산출물 `ReleasePortable/`·`ReleaseSetup/`. 템플릿이 `*.pubxml`을 제외하므로 앱의 발행 프로필만 예외로 넣는다.
   `.claude/` 안의 문서(00~05, History.txt)는 커밋한다.
@@ -205,3 +208,4 @@ C# 규칙(`rules/ecc/csharp`)이 ".NET 관례를 따른다"고 정하고 있고 
 - 2026-11-24: §1 폴더 구조에 `MainWindow.Formatting.cs`·`MainWindow.Replace.cs` 반영.
 
 - 2026-11-30: §1 폴더 구조에 `ShellChangeNotifier`, `App.Shell.cs` 설명에 md 파일 연결 반영 (01 F-46).
+- 2026-12-04: §1 `.github/workflows/ci.yml`, §5 배포 규칙(버전을 올린 커밋이 배포 신호) 추가.
