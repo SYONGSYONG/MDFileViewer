@@ -429,3 +429,8 @@ A: rebase(문서 5개 충돌을 날짜 순으로 양쪽 유지, 코드는 자동
    코드 리뷰(csharp-reviewer): HIGH — 하위 폴더 감시 중 위 폴더 이름 바꾸기·옮기기가 "접근 거부"(임시 폴더에서 재현) → TryFileOperation 전에 감시 멈춤(FolderTreeViewModel.SuspendWatchingInside·ResumeWatching, MainViewModel.RunUnwatchedAsync).
    MEDIUM 4건(사용자 선택으로 모두): StaWorker·MainServices.RunFileWork로 큰 작업을 뒤에서·작업 중 막기, ShellRecycleBin(영구 삭제 경고), FollowHeldTransfer, TextSearch 시간 초과 알리기·TryGetReplacements.
    Core 1,592개 통과. 문서: 01 F-41·F-43·F-44, 02 §17.31·§17.33, 05 Phase 25, 매뉴얼.
+
+[2026-12-05 04:14]
+Q: (1.5.0 배포) main에 바로 푸시, 문서에도 반영
+A: 사용자 결정으로 PR 없이 Phase 19~21과 리뷰 반영·1.5.0을 커밋 하나(fc927f8)로 합쳐 main에 푸시 → CI 실행 47404503003 성공, Release v1.5.0(설치 파일·매뉴얼).
+   .claude/05-tasks.md — 25-2·25-3 ✅, 25-4 실제 앱 확인(⬜) 추가, 진행 요약 19~21·25 갱신.
