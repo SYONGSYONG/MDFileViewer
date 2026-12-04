@@ -851,6 +851,23 @@ dotnet run --project src/MDFileViewer -- "D:\Docs"
 - **exe 속성:** `Directory.Build.props`의 `Authors`·`Company`=`SYONG`, `Copyright`=`Copyright (c) 2026 SYONG` — 탐색기 파일 속성 "저작권"에 보인다.
 - **"정보" 창:** 저작권 한 줄과 라이선스 파일 위치를 보인다(03 §10.2).
 
+### 15.3 CI와 자동 배포 (2026-12-04 사용자 결정)
+
+`.github/workflows/ci.yml` (GitHub Actions, 호스트 러너 `windows-2025`).
+
+| 계기 | 하는 일 |
+|------|---------|
+| PR(모든 브랜치)·main push·수동 실행 | `build-test`: .NET 10 SDK(`actions/setup-dotnet`)로 앱 빌드(Release) + Core 단위 테스트. E2E(FlaUI)는 데스크톱 화면이 필요해 돌리지 않는다 |
+| main push(PR 머지 포함) | `release`(`build-test` 통과 뒤): `<Version>`의 태그 `v<버전>`이 원격에 **없을 때만** 발행(`win-x64-folder`) → Inno Setup(`/DMyAppVersion`) → `gh release create`. 이미 있으면 "배포하지 않음"을 알리고 끝낸다 |
+
+- **배포 신호는 버전을 올린 커밋이다.** 같은 버전으로 다시 배포하지 않는다(같은 번호의 다른 설치 파일을 막는다). 배포하려면 `Directory.Build.props`의 `<Version>`과
+  `release-notes.md`의 `## <버전>` 절을 함께 올린다 — 절이 없거나 비면 배포 단계가 실패한다.
+- **올리는 파일:** `MDFileViewer-Setup-<버전>.exe`, `manual_<버전>.md`(`publish-setup.bat`과 같은 구성). Release 제목 `MDFileViewer <버전>`, 본문은 릴리즈 노트의 그 버전 절, 태그는 머지된 커밋.
+- **러너 도구(2026-12-04 `actions/runner-images` 문서로 확인):** InnoSetup 6.7.1(Chocolatey 설치 — 경로는 문서에 없어 `publish-setup.bat`과 같은 순서로 찾는다), .NET SDK 10.0.x, GitHub CLI, PowerShell 7.
+- **권한:** 기본 `contents: read`, `release` 작업만 `contents: write`(태그·Release 생성). 토큰은 Actions가 주는 `GITHUB_TOKEN`만 쓴다 — 레포에 저장한 시크릿은 없다.
+- **같은 시각의 머지:** `concurrency: release`로 차례로 돈다.
+- **알려진 한계:** 코드 서명을 하지 않는다(인증서 없음) — 내려받은 설치 파일은 Windows SmartScreen 경고가 날 수 있다(로컬 배치 파일로 만든 것과 같다). 포터블 exe는 올리지 않는다(사용자 선택).
+
 ## 16. 환경 변수와 시크릿
 
 - 이 앱은 API 키·토큰 같은 시크릿을 쓰지 않는다. 필요한 환경 변수도 없다.
@@ -1667,3 +1684,4 @@ WebView2의 찾기 API(`CoreWebView2.Find`)를 기본 찾기 창 없이 쓰고, 
 - 2026-11-26: §17.24 최근 문서·최근 폴더(`RecentList`, `AppSettings.Recent`), §17.25 검색 결과의 줄로 이동(`data-line`, `ScrollToLineAsync`) (01 F-34·F-35).
 - 2026-11-30: §8.5 md 파일 연결(`FileAssociationService`, `IRegistryAccess.DeleteValue`, `ShellChangeNotifier`), §9 `--associate`/`--unassociate`, §12 상수 2개, §14 테스트 표, §15.1 설치 작업 `mdassoc`(기본 꺼짐)과 제거 시 해제 (01 F-46). 리뷰 반영 — 되돌리기 실패를 원래 실패와 묶어 알림, 다시 등록 실패는 되돌리지 않음, 낡은 이전 기본값 지우기.
 - 2026-12-04: §17.6 접었다 다시 펼치면 다시 읽기(`MarkNeedsReloadOnExpand`), 탐색 패널 머리의 새로고침 버튼 (01 F-02·F-18).
+- 2026-12-04: §15.3 CI와 자동 배포 — PR·main 빌드·Core 테스트, main에서 새 버전이면 설치 파일·매뉴얼을 GitHub Release로 (사용자 결정).

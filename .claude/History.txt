@@ -394,3 +394,7 @@ A: 점검에서 main에 없는 로컬 브랜치 feature/code-block-button이 F-3
 [2026-12-04 17:44]
 Q: 탐색기 트리의 폴더가 즉각 업데이트되지 않음 — 새로고침 버튼이나 자동 반영
 A: 원인 — 접은 폴더는 감시를 멈추는데 다시 펼칠 때 처음 읽은 목록을 그대로 씀. 사용자 선택 "둘 다". 접으면 다시 펼칠 때 다시 읽도록 표시(TreeNodeViewModel.MarkNeedsReloadOnExpand, FolderTreeViewModel.OnNodeExpanded·ExpandAsync·AutoRefreshAsync IsAttached), 탐색 패널 머리에 새로고침 버튼(MainWindow.xaml, UiText.RefreshTreeToolTip, F5와 같음, 검색 화면에서 숨김). 테스트 6개 추가·1개 수정, Core 1304개 통과, 앱 빌드 경고 0, 리뷰 HIGH 1·MEDIUM 반영. 문서 01 F-02·F-18, 02 §17.6, 03 §2.9, 05 Phase 23. 실제 앱 확인(23-2) 남음. 브랜치 fix/tree-refresh, 커밋하지 않음.
+
+[2026-12-04 18:00]
+Q: 트리 수정 브랜치 커밋, 그리고 main push·PR 머지 때 설치 파일을 Release로 배포하는 CI
+A: fix/tree-refresh 커밋 9f28351·푸시(사용자 승인). CI는 main에서 feature/ci-release를 따서 .github/workflows/ci.yml 작성 — PR·main: 앱 빌드 + Core 테스트, main push에서 태그 v<Version>이 없을 때만 dotnet publish → Inno Setup → gh release create(설치 파일 + manual, 본문은 release-notes.md 그 버전 절). 사용자 결정: 새 버전일 때만, 설치 파일 + 매뉴얼, PR 검사. 러너 도구는 actions/runner-images 문서로 확인. 로컬에서 YAML·버전·태그·노트 추출 확인. 문서 02 §15.3, 04 §1·§5, 05 Phase 24. 러너 실행(24-2·24-3)은 PR·머지 뒤. 커밋하지 않음.
