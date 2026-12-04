@@ -18,6 +18,7 @@ public sealed class TreeNodeViewModel : ObservableObject
     private bool _isExpanded;
     private bool _isSelected;
     private bool _isLoading;
+    private bool _needsReloadOnExpand;
     private FolderAccess _access = FolderAccess.Ok;
 
     internal TreeNodeViewModel(FolderTreeViewModel owner, TreeNodeViewModel? parent, TreeEntry entry, bool isPlaceholder = false)
@@ -77,8 +78,10 @@ public sealed class TreeNodeViewModel : ObservableObject
             }
             else
             {
-                // 접으면 아래로 펼쳐 둔 폴더도 화면에서 사라진다 — 다시 펼칠 때 FolderTreeViewModel이 이어서 감시한다
+                // 접으면 아래로 펼쳐 둔 폴더도 화면에서 사라진다 — 다시 펼칠 때 FolderTreeViewModel이 이어서 감시한다.
+                // 감시가 멈춘 동안의 변경은 알 수 없으므로 다시 펼칠 때 다시 읽게 표시한다 (01 F-18, 2026-12-04 사용자 지적)
                 StopWatchingRecursive();
+                MarkNeedsReloadOnExpand();
             }
         }
     }
@@ -146,6 +149,30 @@ public sealed class TreeNodeViewModel : ObservableObject
         }
     }
 
+    // 접어서 감시를 멈춘 폴더와 그 아래 자식을 읽은 폴더들. 읽은 적 없는 폴더는 펼칠 때 어차피 처음 읽는다.
+    // "즐겨찾기"·"내 PC"는 감시하지 않으므로 자신은 표시하지 않지만, 그 아래 펼쳐 둔 폴더의 감시는 멈췄으므로 내려가며 표시한다(리뷰 2026-12-04)
+    private void MarkNeedsReloadOnExpand()
+    {
+        if (IsPlaceholder || IsMarkdownFile || !HasStartedLoading)
+        {
+            return;
+        }
+
+        _needsReloadOnExpand = IsFolderLike;
+        foreach (var child in _children)
+        {
+            child.MarkNeedsReloadOnExpand();
+        }
+    }
+
+    /// <summary>접어 둔 사이의 변경을 놓쳤을 수 있어 다시 읽어야 하면 <c>true</c>를 돌려주고 표시를 지운다.</summary>
+    internal bool TakeNeedsReloadOnExpand()
+    {
+        var needsReload = _needsReloadOnExpand;
+        _needsReloadOnExpand = false;
+        return needsReload;
+    }
+
     /// <summary>자식 읽기가 끝나면 완료된다. 읽기를 시작하지 않았으면 이미 완료된 Task다.</summary>
     internal Task ChildrenLoaded => _childrenLoaded ?? Task.CompletedTask;
 
@@ -156,7 +183,12 @@ public sealed class TreeNodeViewModel : ObservableObject
 
     internal Task EnsureChildrenLoadedAsync() => _childrenLoaded ??= _owner.LoadChildrenAsync(this);
 
-    internal Task ReloadChildrenAsync() => _childrenLoaded = _owner.LoadChildrenAsync(this);
+    // 어떤 경로(F5·자동 새로고침)로든 다시 읽으면 접어 둔 사이의 변경도 반영되므로 다시 펼칠 때 또 읽지 않는다
+    internal Task ReloadChildrenAsync()
+    {
+        _needsReloadOnExpand = false;
+        return _childrenLoaded = _owner.LoadChildrenAsync(this);
+    }
 
     /// <summary>
     /// 새 자식 읽기를 시작했다고 표시하고 그 번호를 돌려준다. 펼침과 `F5`가 겹치면 늦게 끝난 이전 읽기가 새 결과를 덮지 않도록
@@ -251,6 +283,7 @@ public sealed class TreeNodeViewModel : ObservableObject
 
         BeginLoad();
         _childrenLoaded = null;
+        _needsReloadOnExpand = false;
         IsLoading = false;
         Access = FolderAccess.Ok;
         if (_children is not [{ IsPlaceholder: true }])

@@ -208,17 +208,26 @@ public sealed class FolderTreeViewModel : ObservableObject
 
     internal void OnNodeExpanded(TreeNodeViewModel node)
     {
-        Observe(node.EnsureChildrenLoadedAsync(), $"폴더를 펼치지 못했습니다: {node.FullPath}");
+        LoadOnExpand(node);
         if (node.IsFolderLike)
         {
             StartWatching(node);
         }
 
-        // 접을 때 멈춘, 아래로 펼쳐 둔 채인 폴더들의 감시를 이어 간다
-        foreach (var descendant in ExpandedDescendants(node))
+        // 접을 때 멈춘, 아래로 펼쳐 둔 채인 폴더들의 감시를 이어 가고 그사이의 변경을 다시 읽는다.
+        // 부모 다시 읽기를 기다리지 않는다 — 부모가 빼낸 노드의 읽기는 버려질 뿐이다(감시 알림이 부모·자식에 함께 올 때와 같다)
+        foreach (var descendant in ExpandedDescendants(node).ToList())
         {
+            LoadOnExpand(descendant);
             StartWatching(descendant);
         }
+    }
+
+    // 접어 둔 사이에 바뀌었을 수 있는 폴더는 자동 새로고침과 같이 다시 읽고(선택 유지 포함), 그 밖에는 처음 한 번만 읽는다 (01 F-18, 2026-12-04)
+    private void LoadOnExpand(TreeNodeViewModel node)
+    {
+        var loading = node.TakeNeedsReloadOnExpand() ? AutoRefreshAsync(node) : node.EnsureChildrenLoadedAsync();
+        Observe(loading, $"폴더를 펼치지 못했습니다: {node.FullPath}");
     }
 
     private static IEnumerable<TreeNodeViewModel> ExpandedDescendants(TreeNodeViewModel node)
@@ -260,7 +269,9 @@ public sealed class FolderTreeViewModel : ObservableObject
         var before = folder.Children.ToList();
         await folder.ReloadChildrenAsync();
         var changed = before.Count != folder.Children.Count || before.Where((child, index) => !ReferenceEquals(child, folder.Children[index])).Any();
-        if (!changed || selected is null || !IsDescendantOf(selected, folder))
+
+        // 다시 펼칠 때는 부모와 펼쳐 둔 하위 폴더를 함께 다시 읽는다 — 부모가 먼저 끝나 이 폴더를 트리에서 뺐으면 선택 복원은 부모 몫이다(리뷰 2026-12-04)
+        if (!changed || selected is null || !IsDescendantOf(selected, folder) || !IsAttached(folder))
         {
             return;
         }
@@ -288,6 +299,19 @@ public sealed class FolderTreeViewModel : ObservableObject
         }
 
         return selected;
+    }
+
+    private static bool IsAttached(TreeNodeViewModel node)
+    {
+        for (var current = node; current.Parent is { } parent; current = parent)
+        {
+            if (!parent.Children.Contains(current))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static bool IsDescendantOf(TreeNodeViewModel node, TreeNodeViewModel ancestor)
@@ -452,7 +476,8 @@ public sealed class FolderTreeViewModel : ObservableObject
 
     private static async Task ExpandAsync(TreeNodeViewModel node, CancellationToken cancellationToken)
     {
-        await node.EnsureChildrenLoadedAsync();
+        // 접어 둔 사이에 바뀌었을 수 있으면 다시 읽은 목록에서 다음 단계를 찾는다. 선택은 이 경로를 부른 쪽이 정한다
+        await (node.TakeNeedsReloadOnExpand() ? node.ReloadChildrenAsync() : node.EnsureChildrenLoadedAsync());
         cancellationToken.ThrowIfCancellationRequested();
         node.IsExpanded = true;
     }

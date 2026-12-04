@@ -202,6 +202,7 @@ public static class UiText
     public const string NavigationTreeTab = "트리";
     public const string NavigationSearchTab = "검색";
     public const string NavigationSearchTabToolTip = "폴더 안에서 찾기 (Ctrl+Shift+F)";
+    public const string RefreshTreeToolTip = "새로고침 (F5)";
     public const string SearchBoxName = "폴더 안에서 찾을 말";
     public const string SearchBoxToolTip = "찾을 말을 쓰고 Enter (2글자 이상)";
     public const string SearchResultsName = "검색 결과";

@@ -98,9 +98,9 @@ public sealed class FolderTreeViewModelTests
     }
 
     [Fact]
-    public async Task Expanding_LoadsChildrenOnceReplacingLoadingPlaceholder()
+    public async Task Expanding_LoadsChildrenReplacingLoadingPlaceholder_AndReexpandingReadsAgainKeepingNodes()
     {
-        // Arrange
+        // Arrange — 처음 결정은 "한 번만 읽는다"였으나, 접어 둔 사이의 변경을 놓쳐 다시 펼칠 때 다시 읽게 바꿨다 (01 F-18, 2026-12-04 사용자 지적)
         var tree = await CreateInitializedTreeAsync();
         var drive = Drive(tree, @"C:\");
         Assert.Equal([UiText.Loading], drive.Children.Select(child => child.DisplayName));
@@ -108,13 +108,15 @@ public sealed class FolderTreeViewModelTests
         // Act
         drive.IsExpanded = true;
         await drive.ChildrenLoaded;
+        var firstChildren = drive.Children.ToList();
         drive.IsExpanded = false;
         drive.IsExpanded = true;
         await drive.ChildrenLoaded;
 
-        // Assert
+        // Assert — 바뀐 것이 없으면 같은 노드를 다시 쓴다
         Assert.Equal(["Docs", "Windows"], drive.Children.Select(child => child.DisplayName));
-        Assert.Single(_service.ChildRequests, path => path == @"C:\");
+        Assert.Equal(2, _service.ChildRequests.Count(path => path == @"C:\"));
+        Assert.Equal(firstChildren, drive.Children);
         Assert.All(drive.Children, child => Assert.Same(drive, child.Parent));
     }
 
@@ -749,6 +751,124 @@ public sealed class FolderTreeViewModelTests
         // Assert
         Assert.DoesNotContain((guide.FullPath, (string?)null), whileCollapsed);
         Assert.Contains((guide.FullPath, (string?)null), _watcher.Active);
+    }
+
+    [Fact]
+    public async Task ReexpandingFolder_ChangedWhileCollapsed_ReadsChildrenAgain()
+    {
+        // Arrange — 2026-12-04 사용자 지적: 접어 둔 사이에는 감시하지 않으므로, 다시 펼쳐도 처음 읽은 목록이 그대로 나왔다
+        var tree = CreateWatchedTree(new FavoritesList([]));
+        var docs = (await tree.RevealAsync(@"C:\Docs", CancellationToken.None))!;
+        docs.IsExpanded = false;
+        _service.AddFolder(@"C:\Docs", "Guide", "New");
+        _service.SetFiles(@"C:\Docs", "new.md", "readme.md", "todo.md");
+        var readsBefore = _service.ChildRequests.Count(path => path == @"C:\Docs");
+
+        // Act
+        docs.IsExpanded = true;
+        await docs.ChildrenLoaded;
+
+        // Assert — 한 번만 다시 읽는다
+        Assert.Equal(["Guide", "New", "new.md", "readme.md", "todo.md"], docs.Children.Select(child => child.DisplayName));
+        Assert.Equal(readsBefore + 1, _service.ChildRequests.Count(path => path == @"C:\Docs"));
+    }
+
+    [Fact]
+    public async Task ReexpandingAncestor_ReadsExpandedSubfolderChangedWhileCollapsed()
+    {
+        // Arrange — 상위를 접으면 펼쳐 둔 하위 폴더의 감시도 멈추므로 그 폴더도 다시 읽어야 한다
+        var tree = CreateWatchedTree(new FavoritesList([]));
+        var docs = (await tree.RevealAsync(@"C:\Docs", CancellationToken.None))!;
+        var guide = await ExpandAsync(Child(docs, "Guide"));
+        docs.IsExpanded = false;
+        _service.SetFiles(@"C:\Docs\Guide", "intro.md");
+
+        // Act
+        docs.IsExpanded = true;
+        await docs.ChildrenLoaded;
+        await guide.ChildrenLoaded;
+
+        // Assert — 펼쳐 둔 하위 노드는 그대로 다시 쓴다
+        Assert.Same(guide, Child(docs, "Guide"));
+        Assert.True(guide.IsExpanded);
+        Assert.Equal(["intro.md"], guide.Children.Select(child => child.DisplayName));
+    }
+
+    [Fact]
+    public async Task ExpandingFolderFirstTime_ReadsChildrenOnce()
+    {
+        // Arrange — 다시 읽기는 접었던 폴더만 한다. 처음 펼칠 때 두 번 읽으면 큰 폴더가 느려진다
+        var tree = CreateWatchedTree(new FavoritesList([]));
+        var docs = (await tree.RevealAsync(@"C:\Docs", CancellationToken.None))!;
+
+        // Act
+        await ExpandAsync(Child(docs, "Guide"));
+
+        // Assert
+        Assert.Equal(1, _service.ChildRequests.Count(path => path == @"C:\Docs\Guide"));
+    }
+
+    [Fact]
+    public async Task RevealAsync_ThroughFolderChangedWhileCollapsed_ShowsNewEntries()
+    {
+        // Arrange — 주소 표시줄·링크처럼 앱이 펼치는 경로도 접어 둔 사이의 변경을 보여 준다
+        var tree = CreateWatchedTree(new FavoritesList([]));
+        var docs = (await tree.RevealAsync(@"C:\Docs", CancellationToken.None))!;
+        docs.IsExpanded = false;
+        _service.SetFiles(@"C:\Docs", "new.md", "readme.md", "todo.md");
+
+        // Act
+        var revealed = await tree.RevealAsync(@"C:\Docs", CancellationToken.None);
+
+        // Assert — 다시 펼치는 데 한 번만 읽는다(ExpandAsync와 OnNodeExpanded가 둘 다 읽지 않는다)
+        Assert.Same(docs, revealed);
+        Assert.Contains("new.md", docs.Children.Select(child => child.DisplayName));
+        Assert.Equal(2, _service.ChildRequests.Count(path => path == @"C:\Docs"));
+    }
+
+    [Fact]
+    public async Task ReexpandingFavorites_ReadsExpandedFavoriteFolderChangedWhileCollapsed()
+    {
+        // Arrange — 리뷰(2026-12-04): "즐겨찾기"·"내 PC"는 폴더가 아니라 표시를 건너뛰어, 그 아래 펼쳐 둔 폴더가 옛 목록으로 남았다
+        var tree = CreateWatchedTree(new FavoritesList([@"C:\Docs"]));
+        await tree.InitializeAsync(CancellationToken.None);
+        await tree.Favorites.ChildrenLoaded;
+        var docs = await ExpandAsync(tree.Favorites.Children.Single());
+        tree.Favorites.IsExpanded = false;
+        _service.SetFiles(@"C:\Docs", "new.md", "readme.md", "todo.md");
+
+        // Act
+        tree.Favorites.IsExpanded = true;
+        await tree.Favorites.ChildrenLoaded;
+        await docs.ChildrenLoaded;
+
+        // Assert
+        Assert.Contains("new.md", docs.Children.Select(child => child.DisplayName));
+    }
+
+    [Fact]
+    public async Task ReexpandingAncestor_SubfolderDeletedWhileCollapsed_RestoresSelectionOnlyToAttachedNode()
+    {
+        // Arrange — 리뷰(2026-12-04): 펼쳐 둔 하위 폴더도 함께 다시 읽으므로, 지워진 그 폴더(트리에서 빠진 노드)로 선택을 되돌리라고 하면 안 된다
+        _service.SetFiles(@"C:\Docs\Guide", "intro.md");
+        var tree = CreateWatchedTree(new FavoritesList([]));
+        var docs = (await tree.RevealAsync(@"C:\Docs", CancellationToken.None))!;
+        var guide = await ExpandAsync(Child(docs, "Guide"));
+        Child(guide, "intro.md").IsSelected = true;
+        var requested = new List<TreeNodeViewModel>();
+        tree.SelectionRestoreRequested += (_, node) => requested.Add(node);
+        docs.IsExpanded = false;
+        _service.AddFolder(@"C:\Docs");
+        _service.SetFailure(@"C:\Docs\Guide", FolderAccess.NotFound);
+
+        // Act
+        docs.IsExpanded = true;
+        await docs.ChildrenLoaded;
+        await guide.ChildrenLoaded;
+
+        // Assert
+        Assert.DoesNotContain(guide, requested);
+        Assert.Equal([docs], requested);
     }
 
     [Fact]
