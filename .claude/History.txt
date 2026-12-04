@@ -398,3 +398,7 @@ A: 원인 — 접은 폴더는 감시를 멈추는데 다시 펼칠 때 처음 �
 [2026-12-04 18:00]
 Q: 트리 수정 브랜치 커밋, 그리고 main push·PR 머지 때 설치 파일을 Release로 배포하는 CI
 A: fix/tree-refresh 커밋 9f28351·푸시(사용자 승인). CI는 main에서 feature/ci-release를 따서 .github/workflows/ci.yml 작성 — PR·main: 앱 빌드 + Core 테스트, main push에서 태그 v<Version>이 없을 때만 dotnet publish → Inno Setup → gh release create(설치 파일 + manual, 본문은 release-notes.md 그 버전 절). 사용자 결정: 새 버전일 때만, 설치 파일 + 매뉴얼, PR 검사. 러너 도구는 actions/runner-images 문서로 확인. 로컬에서 YAML·버전·태그·노트 추출 확인. 문서 02 §15.3, 04 §1·§5, 05 Phase 24. 러너 실행(24-2·24-3)은 PR·머지 뒤. 커밋하지 않음.
+
+[2026-12-04 18:30]
+Q: PR #1 머지했고 트리 수정 PR 하자 (버전도 올려서 배포)
+A: PR #1 머지 뒤 CI가 v1.4.1 Release를 만든 것 확인(설치 파일·매뉴얼). fix/tree-refresh에 origin/main 머지(9146705, 문서 충돌 3개 양쪽 유지). 버전 1.4.2 — Directory.Build.props, release-notes.md(1.4.2 절), docs/manual.md(버전·새로고침 절·표), README. 05 23-3·24-2·24-3 갱신.
