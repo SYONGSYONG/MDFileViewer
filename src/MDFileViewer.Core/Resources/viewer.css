@@ -31,6 +31,7 @@
   --code-type: #8A5300;
   --code-tag: #1F4FB0;
   --code-attribute: #0B6A70;
+  --code-border: #DAD6CE;
 }
 
 :root[data-theme="dark"] {
@@ -60,6 +61,7 @@
   --code-type: #F0A23B;
   --code-tag: #79B8FF;
   --code-attribute: #56D4DD;
+  --code-border: #3A404B;
 }
 
 /* ── 바탕과 본문 글자 (03 §5) ─────────────────────────────── */
@@ -189,13 +191,16 @@ body {
   font-family: "Cascadia Mono", Consolas, "Malgun Gothic", monospace;
   font-size: 0.9em;
   background: var(--code-background);
+  border: 1px solid var(--code-border);
   padding: 0.1em 0.3em;
   border-radius: 4px;
 }
 
-/* 긴 줄은 블록 안에서만 가로 스크롤한다. 본문의 keep-all·anywhere 줄 바꿈은 코드에 쓰지 않는다. */
+/* 긴 줄은 블록 안에서만 가로 스크롤한다. 본문의 keep-all·anywhere 줄 바꿈은 코드에 쓰지 않는다.
+   테두리는 어둡게 테마에서 블록의 경계를 보이게 한다 — 배경만으로는 문서 바탕과 1.1:1이라 구분되지 않는다(03 §6.1). */
 .markdown-body pre {
   background: var(--code-background);
+  border: 1px solid var(--code-border);
   padding: 12px 16px;
   border-radius: 6px;
   overflow-x: auto;
@@ -207,6 +212,7 @@ body {
 .markdown-body pre code {
   padding: 0;
   background: none;
+  border: 0;
   border-radius: 0;
   white-space: pre;
 }
@@ -348,6 +354,7 @@ body {
     --code-type: #8A5300;
     --code-tag: #1F4FB0;
     --code-attribute: #0B6A70;
+    --code-border: #DAD6CE;
   }
 
   /* 여백은 용지 설정이 정한다 */

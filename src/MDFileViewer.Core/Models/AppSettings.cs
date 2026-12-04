@@ -63,4 +63,7 @@ public sealed record EditorSettings
     public bool ShowLineNumbers { get; init; } = true;
 
     public bool WordWrap { get; init; } = true;
+
+    /// <summary>편집기 글꼴 크기(DIP) (01 F-40). 뷰어의 줌과 따로다.</summary>
+    public double FontSize { get; init; } = AppConstants.DefaultEditorFontSize;
 }

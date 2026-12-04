@@ -47,6 +47,7 @@ public sealed partial class ViewerTemplateTests
         { "--code-type", "#8A5300", "#F0A23B" },
         { "--code-tag", "#1F4FB0", "#79B8FF" },
         { "--code-attribute", "#0B6A70", "#56D4DD" },
+        { "--code-border", "#DAD6CE", "#3A404B" },
     };
 
     [GeneratedRegex("<meta\\s+http-equiv=\"Content-Security-Policy\"\\s+content=\"(?<policy>[^\"]*)\"", RegexOptions.IgnoreCase)]

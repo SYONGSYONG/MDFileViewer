@@ -46,8 +46,40 @@ public sealed class MarkdownFormatterTests
     [InlineData("«글»", "`«글»`")]
     [InlineData("`«글»`", "«글»")]
     [InlineData("«`글`»", "«글»")]
-    [InlineData("¦", "`¦`")]
+    [InlineData("가 ¦", "가 `¦`")]
+    [InlineData("가 `¦`", "가 ¦")]
     public void Code_WrapsOrUnwraps(string input, string expected) => Assert.Equal(expected, Run(input, MarkdownFormat.Code));
+
+    // 코드 버튼은 인라인 코드만 넣는다 — 코드 블록은 "코드 블록" 메뉴가 맡는다 (2026-11-26 사용자 결정, CodeLanguageTests)
+    [Theory]
+    [InlineData("가 «글» 나", "가 `«글»` 나")]
+    [InlineData("«가\n»나", "`«가»`\n나")]
+    [InlineData("가¦", "가`¦`")]
+    [InlineData("¦", "`¦`")]
+    [InlineData("위\n¦\n아래", "위\n`¦`\n아래")]
+    [InlineData("```\n«가»\n```", "```\n`«가»`\n```")]
+    public void Code_IsAlwaysInline(string input, string expected) => Assert.Equal(expected, Run(input, MarkdownFormat.Code));
+
+    [Theory]
+    [InlineData("위\n«가\n나»\n아래")]
+    [InlineData("가«나\r\n다»라")]
+    [InlineData("«```\n가\n```»")]
+    public void Code_MultiLineSelection_ChangesNothing(string input) => Assert.Equal(input, Run(input, MarkdownFormat.Code));
+
+    [Theory]
+    [InlineData("«가\n나»", true)]
+    [InlineData("가«나\r\n다»라", true)]
+    [InlineData("«가\n»나", false)]
+    [InlineData("«가\r\n»나", false)]
+    [InlineData("«\n\n»", false)]
+    [InlineData("«가»", false)]
+    [InlineData("가¦\n나", false)]
+    public void SpansLines_IgnoresTheLineEndAtTheEdgesOfTheSelection(string input, bool expected)
+    {
+        var (text, start, length) = Parse(input);
+
+        Assert.Equal(expected, MarkdownFormatter.SpansLines(text, start, length));
+    }
 
     [Theory]
     [InlineData("«글»", "[글](«주소»)")]

@@ -171,6 +171,7 @@ public sealed class JsonSettingsStore(string filePath, IAppLogger logger) : ISet
             : defaults.EditorSplitRatio;
         var tabs = settings.Tabs ?? TabsSettings.Empty;
         var recent = settings.Recent ?? new RecentSettings();
+        var editor = settings.Editor ?? new EditorSettings();
 
         return settings with
         {
@@ -179,7 +180,7 @@ public sealed class JsonSettingsStore(string filePath, IAppLogger logger) : ISet
             Layout = layout with { TreePanelWidth = width, EditorSplitRatio = ratio },
             Theme = Enum.IsDefined(settings.Theme) ? settings.Theme : ThemeMode.System,
             LastFolder = string.IsNullOrWhiteSpace(settings.LastFolder) ? null : settings.LastFolder,
-            Editor = settings.Editor ?? new EditorSettings(),
+            Editor = editor with { FontSize = EditorFontSize.Normalize(editor.FontSize) },
             Favorites = [.. (settings.Favorites ?? []).Where(path => !string.IsNullOrWhiteSpace(path))],
             Tabs = new TabsSettings([.. (tabs.Files ?? []).Where(tab => tab is not null && !string.IsNullOrWhiteSpace(tab.Path))], tabs.ActiveIndex),
             DeclinedShellReregistrationExe = string.IsNullOrWhiteSpace(settings.DeclinedShellReregistrationExe) ? null : settings.DeclinedShellReregistrationExe,

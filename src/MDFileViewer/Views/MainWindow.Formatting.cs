@@ -53,6 +53,21 @@ public partial class MainWindow
             return;
         }
 
+        // 번호 목록 번호 다시 매기기(01 F-42) — 번호 목록(Ctrl+Shift+7)과 같은 숫자 키
+        if (key == Key.D7 && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Alt))
+        {
+            e.Handled = true;
+            RenumberList();
+            return;
+        }
+
+        // 편집기 글꼴 크기(01 F-40). 한글을 조합하는 중의 키는 입력기의 것이다
+        if (e.Key != Key.ImeProcessed && TryHandleFontSizeKey(key, Keyboard.Modifiers))
+        {
+            e.Handled = true;
+            return;
+        }
+
         // 목록·인용 줄의 Enter는 다음 항목 기호를 넣는다(01 F-33). 한글을 조합하는 중의 Enter는 Key.ImeProcessed로 와서 여기 걸리지 않는다
         if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None && TryContinueList())
         {
@@ -149,6 +164,90 @@ public partial class MainWindow
         }
     }
 
+    // 커서가 있는 번호 목록 전체를 첫 항목의 번호부터 차례로 매긴다 — 항목을 지우거나 옮긴 뒤에 쓴다
+    private void RenumberList()
+    {
+        if (Editor.Visibility != Visibility.Visible || Editor.IsReadOnly || Editor.Document is not { } document)
+        {
+            return;
+        }
+
+        if (ListRenumbering.RenumberList(document.Text, Editor.CaretOffset) is { } edit)
+        {
+            ApplyTextEdit(edit);
+        }
+        else
+        {
+            _viewModel?.ShowStatus(UiText.RenumberNothing);
+        }
+    }
+
+    // 코드 블록 메뉴 (01 F-39) — 블록 밖이면 고른 언어의 블록을 넣는다. 블록 안이면 그 블록의 언어를 보여 주고, 고르면 바꾸거나 블록을 푼다
+    private void OnCodeLanguageButtonClick(object sender, RoutedEventArgs e)
+    {
+        if (Editor.Visibility != Visibility.Visible || Editor.Document is not { } document)
+        {
+            return;
+        }
+
+        var current = MarkdownFormatter.GetCodeLanguage(document.Text, Editor.SelectionStart);
+        var menu = new ContextMenu { PlacementTarget = CodeLanguageButton, Placement = PlacementMode.Bottom };
+        menu.Items.Add(CreateLanguageItem(UiText.CodeLanguageNone, string.Empty, current));
+        menu.Items.Add(new Separator());
+        foreach (var language in AppConstants.CodeLanguageChoices)
+        {
+            menu.Items.Add(CreateLanguageItem(language, language, current));
+        }
+
+        // 코드 버튼은 인라인 전용이라 블록을 푸는 길은 여기뿐이다. 블록 밖에서는 풀 것이 없다
+        var remove = new MenuItem { Header = UiText.CodeBlockRemove, IsEnabled = current is not null };
+        remove.Click += OnCodeBlockRemoveClick;
+        menu.Items.Add(new Separator());
+        menu.Items.Add(remove);
+
+        // 메뉴를 닫기만 해도(Esc) 포커스가 편집기로 돌아가게 한다
+        menu.Closed += (_, _) => Editor.Focus();
+        menu.IsOpen = true;
+    }
+
+    private MenuItem CreateLanguageItem(string header, string language, string? current)
+    {
+        var item = new MenuItem
+        {
+            Header = header,
+            Tag = language,
+            IsChecked = current is not null && string.Equals(current, language, StringComparison.OrdinalIgnoreCase),
+        };
+        item.Click += OnCodeLanguageMenuItemClick;
+        return item;
+    }
+
+    private void OnCodeLanguageMenuItemClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem { Tag: string language } || Editor.Visibility != Visibility.Visible
+            || Editor.TextArea.Selection is RectangleSelection)
+        {
+            return;
+        }
+
+        var document = Editor.Document;
+        var newLine = ICSharpCode.AvalonEdit.Document.TextUtilities.GetNewLineFromDocument(document, Editor.TextArea.Caret.Line);
+        ApplyTextEdit(MarkdownFormatter.SetCodeLanguage(document.Text, Editor.SelectionStart, Editor.SelectionLength, language, newLine));
+    }
+
+    private void OnCodeBlockRemoveClick(object sender, RoutedEventArgs e)
+    {
+        if (Editor.Visibility != Visibility.Visible || Editor.TextArea.Selection is RectangleSelection)
+        {
+            return;
+        }
+
+        if (MarkdownFormatter.RemoveCodeBlock(Editor.Document.Text, Editor.SelectionStart, Editor.SelectionLength) is { } edit)
+        {
+            ApplyTextEdit(edit);
+        }
+    }
+
     private void OnFormatButtonClick(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement { Tag: MarkdownFormat format })
@@ -165,7 +264,16 @@ public partial class MainWindow
             return;
         }
 
-        ApplyTextEdit(MarkdownFormatter.Apply(Editor.Document.Text, Editor.SelectionStart, Editor.SelectionLength, format));
+        // 인라인 코드는 줄을 넘기지 못한다 — 아무 일도 없는 것처럼 보이지 않게 갈 곳을 알린다
+        var text = Editor.Document.Text;
+        if (format == MarkdownFormat.Code && MarkdownFormatter.SpansLines(text, Editor.SelectionStart, Editor.SelectionLength))
+        {
+            _viewModel?.ShowStatus(UiText.CodeNeedsOneLine);
+            Editor.Focus();
+            return;
+        }
+
+        ApplyTextEdit(MarkdownFormatter.Apply(text, Editor.SelectionStart, Editor.SelectionLength, format));
     }
 
     /// <summary>바꾸기 하나를 실행 취소 한 단계로 적용하고, 선택을 옮긴 뒤 포커스를 편집기로 돌린다.</summary>

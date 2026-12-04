@@ -6,8 +6,9 @@ public sealed record TextMatch(int Start, int Length);
 /// <summary>
 /// 편집기 찾기·바꾸기 (01 F-28, 02 §17.19). 편집기 부품을 모르는 순수 함수다. 글자 그대로 비교한다(<c>Ordinal</c>) —
 /// 문화권 규칙으로 비교하면 길이가 다른 글자가 같다고 나와 찾은 범위가 어긋난다.
+/// 단어 단위·정규식(<see cref="SearchOptions"/>)은 TextSearch.Patterns.cs에 있다.
 /// </summary>
-public static class TextSearch
+public static partial class TextSearch
 {
     /// <summary><paramref name="from"/>에서 시작하거나 그 뒤에 있는 첫 곳. 끝까지 없으면 처음부터 다시 찾는다.</summary>
     public static TextMatch? FindNext(string text, string pattern, int from, bool matchCase)

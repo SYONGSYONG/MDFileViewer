@@ -4,7 +4,7 @@ namespace MDFileViewer.Core.Services;
 
 /// <summary>
 /// 편집기 서식 — 단축키·도구 모음이 고른 서식을 글에 적용한 결과를 계산한다 (01 F-28, 02 §17.19). 편집기 부품을 모르는 순수 함수다.
-/// 이미 그 서식이면 벗긴다(토글). 줄 단위 서식(제목·목록·인용)은 MarkdownFormatter.Lines.cs에 있다.
+/// 이미 그 서식이면 벗긴다(토글). 줄 단위 서식(제목·목록·인용)은 MarkdownFormatter.Lines.cs에, 인라인 코드와 코드 블록은 MarkdownFormatter.Code.cs에 있다.
 /// </summary>
 public static partial class MarkdownFormatter
 {
@@ -35,7 +35,7 @@ public static partial class MarkdownFormatter
             MarkdownFormat.Bold => ToggleInline(text, selectionStart, selectionLength, BoldMarker),
             MarkdownFormat.Italic => ToggleInline(text, selectionStart, selectionLength, ItalicMarker),
             MarkdownFormat.Strikethrough => ToggleInline(text, selectionStart, selectionLength, StrikethroughMarker),
-            MarkdownFormat.Code => ToggleInline(text, selectionStart, selectionLength, CodeMarker),
+            MarkdownFormat.Code => ToggleCode(text, selectionStart, selectionLength),
             MarkdownFormat.Link => InsertLink(text, selectionStart, selectionLength),
             >= MarkdownFormat.Paragraph and <= MarkdownFormat.Heading6 =>
                 ApplyToLines(text, selectionStart, selectionLength, lines => SetHeading(lines, format - MarkdownFormat.Paragraph)),

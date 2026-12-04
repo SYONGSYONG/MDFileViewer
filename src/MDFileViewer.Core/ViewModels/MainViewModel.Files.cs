@@ -6,16 +6,28 @@ using MDFileViewer.Core.Services;
 namespace MDFileViewer.Core.ViewModels;
 
 /// <summary>
-/// 트리에서 하는 파일 관리 — 폴더에 새 문서, md 파일 이름 바꾸기·삭제 (01 F-27, 02 §17.18). 폴더 자체는 다루지 않는다.
+/// 트리에서 하는 파일 관리 — 폴더에 새 문서, md 파일 이름 바꾸기·삭제 (01 F-27, 02 §17.18). 폴더는 MainViewModel.Folders.cs가 다룬다.
 /// </summary>
 public sealed partial class MainViewModel
 {
     private const string DefaultExtension = ".md";
 
-    // "새 문서.md"가 있으면 "새 문서 2.md"…를 권한다. 이만큼 찾아도 빈 이름이 없으면 기본 이름을 그대로 권하고 대화상자가 겹친다고 알린다
+    // "새 문서.md"(폴더는 "새 폴더")가 있으면 "새 문서 2.md"…를 권한다. 이만큼 찾아도 빈 이름이 없으면 기본 이름을 그대로 권하고 대화상자가 겹친다고 알린다
     private const int MaxSuggestedNameNumber = 99;
 
     private readonly IFileOperations _files;
+    private readonly Func<Action, Task> _runFileWork;
+    private bool _isFileOperationRunning;
+
+    /// <summary>
+    /// 오래 걸릴 수 있는 파일 작업(옮기기·복사·폴더 지우기)이 화면 스레드 밖에서 도는 중이다 (02 §17.33). 그동안 다른 파일 작업과 창 닫기를 받지 않는다 —
+    /// 같은 폴더를 함께 건드리거나, 도중에 닫아 일부만 처리된 채 남지 않게 한다.
+    /// </summary>
+    public bool IsFileOperationRunning
+    {
+        get => _isFileOperationRunning;
+        private set => SetProperty(ref _isFileOperationRunning, value);
+    }
 
     /// <summary>폴더 "새 문서…" — 그 폴더에 빈 md 파일을 만들어 편집 모드로 연다.</summary>
     public RelayCommand<TreeNodeViewModel> NewDocumentCommand { get; private set; } = null!;
@@ -35,8 +47,13 @@ public sealed partial class MainViewModel
 
     private async Task NewDocumentAsync(TreeNodeViewModel folder)
     {
+        if (IsRefusedWhileFileWork())
+        {
+            return;
+        }
+
         var folderPath = folder.FullPath;
-        var suggested = SuggestNewDocumentName(folderPath);
+        var suggested = SuggestName(folderPath, UiText.NewDocumentDefaultName, DefaultExtension);
         var request = new TextPromptRequest(
             UiText.NewDocumentTitle,
             UiText.FileNameLabel,
@@ -76,6 +93,11 @@ public sealed partial class MainViewModel
 
     private async Task RenameFileAsync(TreeNodeViewModel node)
     {
+        if (IsRefusedWhileFileWork())
+        {
+            return;
+        }
+
         var oldPath = node.FullPath;
         var tab = Tabs.Find(oldPath);
         if (tab is { IsDirty: true })
@@ -118,6 +140,7 @@ public sealed partial class MainViewModel
             return;
         }
 
+        FollowHeldTransfer(oldPath, newPath);
         await FollowRenamedFileAsync(node, tab, newPath);
         ShowStatus(string.Format(UiText.DocumentRenamedFormat, Path.GetFileName(newPath)));
     }
@@ -149,6 +172,11 @@ public sealed partial class MainViewModel
 
     private async Task DeleteFileAsync(TreeNodeViewModel node)
     {
+        if (IsRefusedWhileFileWork())
+        {
+            return;
+        }
+
         var path = node.FullPath;
         var name = Path.GetFileName(path);
         var tab = Tabs.Find(path);
@@ -219,35 +247,63 @@ public sealed partial class MainViewModel
             return null;
         }
 
-        var path = Path.Combine(folderPath, name);
-        var isSameFile = currentPath is not null && string.Equals(path, currentPath, StringComparison.OrdinalIgnoreCase);
-        if (!isSameFile && _files.Exists(path))
-        {
-            error = UiText.FileNameExists;
-            return null;
-        }
-
-        return path;
+        return UnlessTaken(Path.Combine(folderPath, name), currentPath, out error);
     }
 
-    private string SuggestNewDocumentName(string folderPath)
+    // 그 경로에 이미 파일이나 폴더가 있으면 null과 이유. 이름을 바꾸는 것 자신(대소문자만 다른 경로)은 "이미 있음"이 아니다
+    private string? UnlessTaken(string path, string? currentPath, out string? error)
     {
-        var first = UiText.NewDocumentDefaultName + DefaultExtension;
-        if (!_files.Exists(Path.Combine(folderPath, first)))
+        var isSame = currentPath is not null && string.Equals(path, currentPath, StringComparison.OrdinalIgnoreCase);
+        error = !isSame && _files.Exists(path) ? UiText.FileNameExists : null;
+        return error is null ? path : null;
+    }
+
+    private string SuggestName(string folderPath, string baseName, string extension)
+    {
+        var first = baseName + extension;
+        var numbered = Enumerable.Range(2, MaxSuggestedNameNumber - 1).Select(number => $"{baseName} {number}{extension}");
+        return numbered.Prepend(first).FirstOrDefault(name => !_files.Exists(Path.Combine(folderPath, name))) ?? first;
+    }
+
+    private bool IsRefusedWhileFileWork()
+    {
+        if (IsFileOperationRunning)
         {
-            return first;
+            ShowStatus(UiText.FileOperationBusy);
         }
 
-        for (var number = 2; number <= MaxSuggestedNameNumber; number++)
-        {
-            var candidate = $"{UiText.NewDocumentDefaultName} {number}{DefaultExtension}";
-            if (!_files.Exists(Path.Combine(folderPath, candidate)))
-            {
-                return candidate;
-            }
-        }
+        return IsFileOperationRunning;
+    }
 
-        return first;
+    /// <summary>
+    /// <see cref="TryFileOperation"/>과 같되 화면 스레드 밖에서 돌린다(<see cref="MainServices.RunFileWork"/>). 진행 창에서 취소한 것은 실패가 아니다 —
+    /// 오류 창 없이 상태 표시줄로 알린다. 취소해도 일부는 처리됐을 수 있어 호출자는 실패처럼 트리를 다시 읽는다.
+    /// </summary>
+    private async Task<bool> TryFileOperationAsync(Action operation, string logMessage, string userMessage)
+    {
+        IsFileOperationRunning = true;
+        ShowStatus(UiText.FileOperationRunning);
+        try
+        {
+            await _runFileWork(operation);
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            _logger.Info($"{logMessage} (사용자가 취소)");
+            ShowStatus(UiText.FileOperationCancelled);
+            return false;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+        {
+            _logger.Warn($"{logMessage} ({exception.GetType().Name})");
+            _dialogs.ShowError(UiText.FileOperationFailedTitle, userMessage);
+            return false;
+        }
+        finally
+        {
+            IsFileOperationRunning = false;
+        }
     }
 
     // 파일 작업의 실패(권한 없음, 다른 프로그램이 쓰는 중, 그사이 사라짐)는 로그와 대화상자로 알리고 끝낸다.
@@ -258,6 +314,13 @@ public sealed partial class MainViewModel
         {
             operation();
             return true;
+        }
+        catch (OperationCanceledException)
+        {
+            // 휴지통보다 커서 영구 삭제가 될 때 셸이 묻는 창에서 그만둔 것 — 실패가 아니다(02 §17.33)
+            _logger.Info($"{logMessage} (사용자가 취소)");
+            ShowStatus(UiText.FileOperationCancelled);
+            return false;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
         {

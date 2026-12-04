@@ -36,4 +36,25 @@ public sealed record MainServices(IDialogService Dialogs, IShellLauncher Shell, 
 
     /// <summary>트리에서 하는 새 문서·이름 바꾸기·삭제 (01 F-27). 테스트는 가짜 파일 시스템으로 바꾼다.</summary>
     public IFileOperations Files { get; init; } = new FileOperations();
+
+    /// <summary>
+    /// 오래 걸릴 수 있는 파일 작업(옮기기·복사·폴더 지우기)을 돌린다 (02 §17.33). 앱은 화면 스레드를 막지 않게 <see cref="StaWorker.RunAsync"/>를 넣는다.
+    /// 기본은 그 자리에서 바로 한다 — 테스트와 화면 없는 실행.
+    /// </summary>
+    public Func<Action, Task> RunFileWork { get; init; } = RunInline;
+
+    /// <summary>작업을 부른 스레드에서 바로 하고, 실패는 돌려주는 작업에 담는다.</summary>
+    public static Task RunInline(Action work)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        try
+        {
+            work();
+            return Task.CompletedTask;
+        }
+        catch (Exception exception)
+        {
+            return Task.FromException(exception);
+        }
+    }
 }

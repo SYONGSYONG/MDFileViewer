@@ -17,6 +17,9 @@ public partial class MainWindow
     // 메뉴 오른쪽에 보이는 키 이름. 키 자체는 OnTreePreviewKeyDown이 처리한다
     private const string RenameGesture = "F2";
     private const string DeleteGesture = "Del";
+    private const string CutGesture = "Ctrl+X";
+    private const string CopyGesture = "Ctrl+C";
+    private const string PasteGesture = "Ctrl+V";
 
     private void OnTreeItemMouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
@@ -49,21 +52,34 @@ public partial class MainWindow
             Add(menu, UiText.RevealInExplorer, _viewModel.OpenInExplorerCommand, node);
             Add(menu, UiText.CopyPath, _viewModel.CopyPathCommand, node);
             menu.Items.Add(new Separator());
+            AddTransferItems(menu, _viewModel, node);
+            menu.Items.Add(new Separator());
             Add(menu, UiText.RenameMenu, _viewModel.RenameFileCommand, node, RenameGesture);
             Add(menu, UiText.DeleteMenu, _viewModel.DeleteFileCommand, node, DeleteGesture);
         }
         else if (node.IsFolderLike)
         {
             Add(menu, UiText.NewDocumentMenu, _viewModel.NewDocumentCommand, node);
+            Add(menu, UiText.NewFolderMenu, _viewModel.NewFolderCommand, node);
             menu.Items.Add(new Separator());
             Add(menu, UiText.OpenInExplorer, _viewModel.OpenInExplorerCommand, node);
             Add(menu, UiText.CopyPath, _viewModel.CopyPathCommand, node);
+            menu.Items.Add(new Separator());
+            AddTransferItems(menu, _viewModel, node);
             menu.Items.Add(new Separator());
             Add(menu, _viewModel.IsFavorite(node) ? UiText.RemoveFavorite : UiText.AddFavorite, _viewModel.ToggleFavoriteCommand, node);
             if (node.IsFavoriteEntry)
             {
                 Add(menu, UiText.MoveUp, _viewModel.MoveFavoriteUpCommand, node);
                 Add(menu, UiText.MoveDown, _viewModel.MoveFavoriteDownCommand, node);
+            }
+
+            // 드라이브와 즐겨찾기 항목은 이름을 바꾸거나 지우지 않는다 (01 F-43)
+            if (node.IsPlainFolder)
+            {
+                menu.Items.Add(new Separator());
+                Add(menu, UiText.RenameMenu, _viewModel.RenameFolderCommand, node, RenameGesture);
+                Add(menu, UiText.DeleteMenu, _viewModel.DeleteFolderCommand, node, DeleteGesture);
             }
         }
         else
@@ -72,6 +88,18 @@ public partial class MainWindow
         }
 
         Open(menu, item);
+    }
+
+    // 잘라내기·복사·붙여넣기 (01 F-44). 옮길 수 없는 노드(드라이브·즐겨찾기 항목)에는 붙여넣기만 둔다
+    private static void AddTransferItems(ContextMenu menu, MainViewModel viewModel, TreeNodeViewModel node)
+    {
+        if (viewModel.CutCommand.CanExecute(node))
+        {
+            Add(menu, UiText.CutMenu, viewModel.CutCommand, node, CutGesture);
+            Add(menu, UiText.CopyMenu, viewModel.CopyCommand, node, CopyGesture);
+        }
+
+        Add(menu, UiText.PasteMenu, viewModel.PasteCommand, node, PasteGesture);
     }
 
     // 최근 폴더 메뉴 (01 F-34, 03 §3). 목록이 그때그때 달라 열 때마다 만든다. 경로의 밑줄이 단축 글자로 먹지 않게 두 번 쓴다
@@ -122,6 +150,10 @@ public partial class MainWindow
             Add(menu, UiText.PinTab, _viewModel.PinTabCommand, tab);
         }
 
+        // 끌지 않고 순서를 바꾸는 길 (01 F-45). 끝에 있는 탭에서는 그쪽 항목이 꺼진다
+        menu.Items.Add(new Separator());
+        Add(menu, UiText.MoveTabLeft, _viewModel.MoveTabLeftCommand, tab);
+        Add(menu, UiText.MoveTabRight, _viewModel.MoveTabRightCommand, tab);
         menu.Items.Add(new Separator());
         Add(menu, UiText.CopyPath, _viewModel.CopyTabPathCommand, tab);
         Add(menu, UiText.RevealInExplorer, _viewModel.RevealTabCommand, tab);
@@ -144,6 +176,7 @@ public partial class MainWindow
         }
 
         _viewModel.ActivateTabCommand.Execute(tab);
+        BeginTabDragCandidate(tab, e);
     }
 
     // 가운데 버튼으로 닫기 (01 F-17)
@@ -182,22 +215,25 @@ public partial class MainWindow
         }));
     }
 
-    // 트리에 포커스가 있을 때 F2는 이름 바꾸기, Delete는 삭제 (01 F-27). 고른 노드가 md 파일일 때만 — 폴더는 다루지 않는다
+    // 트리에 포커스가 있을 때 F2는 이름 바꾸기, Delete는 삭제 (01 F-27·F-43), Ctrl+X·C·V는 잘라내기·복사·붙여넣기 (01 F-44).
+    // 고른 노드에 쓸 수 없는 명령(드라이브의 삭제, 복사해 둔 것이 없는 붙여넣기)이면 키를 가로채지 않는다
     private void OnTreePreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (_viewModel is null || Keyboard.Modifiers != ModifierKeys.None
-            || _viewModel.Tree.SelectedNode is not { IsMarkdownFile: true } node)
+        if (_viewModel is not { } viewModel || viewModel.Tree.SelectedNode is not { } node)
         {
             return;
         }
 
-        var command = e.Key switch
+        var command = (Keyboard.Modifiers, e.Key) switch
         {
-            Key.F2 => _viewModel.RenameFileCommand,
-            Key.Delete => _viewModel.DeleteFileCommand,
+            (ModifierKeys.None, Key.F2) => node.IsMarkdownFile ? viewModel.RenameFileCommand : viewModel.RenameFolderCommand,
+            (ModifierKeys.None, Key.Delete) => node.IsMarkdownFile ? viewModel.DeleteFileCommand : viewModel.DeleteFolderCommand,
+            (ModifierKeys.Control, Key.X) => viewModel.CutCommand,
+            (ModifierKeys.Control, Key.C) => viewModel.CopyCommand,
+            (ModifierKeys.Control, Key.V) => viewModel.PasteCommand,
             _ => null,
         };
-        if (command is null)
+        if (command is null || !command.CanExecute(node))
         {
             return;
         }

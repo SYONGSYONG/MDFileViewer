@@ -67,6 +67,35 @@ public sealed class FavoritesList
         return true;
     }
 
+    /// <summary>
+    /// 폴더가 <paramref name="oldFolder"/>에서 <paramref name="newFolder"/>로 바뀌었다(이름 바꾸기·옮기기, 01 F-43·F-44) — 그 폴더와 그 아래의 즐겨찾기가
+    /// 새 경로를 따라간다. 순서는 그대로이고, 옮겨 간 자리가 이미 즐겨찾기면 하나만 남긴다. 바뀐 것이 있을 때만 한 번 알린다.
+    /// </summary>
+    public bool Rebase(string oldFolder, string newFolder)
+    {
+        var rebased = _paths
+            .Select(path => PathScope.IsInside(path, oldFolder) ? Normalize(PathScope.Rebase(path, oldFolder, newFolder)) : path)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        return ReplaceAll(rebased);
+    }
+
+    /// <summary>폴더가 지워졌다 — 그 폴더와 그 아래의 즐겨찾기를 뺀다. 뺀 것이 있을 때만 한 번 알린다.</summary>
+    public bool RemoveUnder(string folder) => ReplaceAll([.. _paths.Where(path => !PathScope.IsInside(path, folder))]);
+
+    private bool ReplaceAll(List<string> paths)
+    {
+        if (_paths.SequenceEqual(paths, StringComparer.Ordinal))
+        {
+            return false;
+        }
+
+        _paths.Clear();
+        _paths.AddRange(paths);
+        Changed?.Invoke(this, EventArgs.Empty);
+        return true;
+    }
+
     // 드라이브 루트(`C:\`)는 구분자를 지우면 "현재 폴더 기준 C:"가 되므로 그대로 둔다
     private static string Normalize(string path)
     {

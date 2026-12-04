@@ -64,6 +64,54 @@ public sealed class FolderTreeViewModel : ObservableObject
 
     public TreeNodeViewModel ThisPc { get; }
 
+    /// <summary>잘라내 둔 항목의 경로 (01 F-44). 그 경로의 노드는 다시 만들어져도 흐리게 보인다.</summary>
+    public string? CutPath { get; private set; }
+
+    /// <summary>잘라내 둔 항목을 바꾼다(<c>null</c>이면 없음). 앞뒤 경로를 보여 주는 노드에 알린다.</summary>
+    public void SetCutPath(string? path)
+    {
+        var previous = CutPath;
+        CutPath = path;
+        foreach (var node in new[] { previous, path }.OfType<string>().SelectMany(FindLoadedNodes))
+        {
+            node.NotifyCutChanged();
+        }
+    }
+
+    /// <summary>
+    /// 그 경로를 보여 주는, 이미 읽어 둔 노드들 — 같은 폴더가 내 PC 아래와 즐겨찾기 아래에 함께 있을 수 있다. 읽지 않은 폴더를 펼치지 않는다.
+    /// </summary>
+    public IReadOnlyList<TreeNodeViewModel> FindLoadedNodes(string path)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        var found = new List<TreeNodeViewModel>();
+        CollectLoadedNodes(Roots, path, found);
+        return found;
+    }
+
+    // 그 경로를 품지 않는 가지는 내려가지 않는다 — 읽어 둔 노드가 수만 개여도 경로의 깊이만큼만 본다
+    private static void CollectLoadedNodes(IEnumerable<TreeNodeViewModel> nodes, string path, List<TreeNodeViewModel> found)
+    {
+        foreach (var node in nodes.Where(node => !node.IsPlaceholder))
+        {
+            if (node.FullPath.Length == 0)
+            {
+                CollectLoadedNodes(node.Children, path, found);
+            }
+            else if (IsSamePath(node.FullPath, path))
+            {
+                found.Add(node);
+            }
+            else if (!node.IsMarkdownFile && PathScope.IsInside(path, node.FullPath))
+            {
+                CollectLoadedNodes(node.Children, path, found);
+            }
+        }
+    }
+
+    private static bool IsSamePath(string first, string second) =>
+        string.Equals(Path.TrimEndingDirectorySeparator(first), Path.TrimEndingDirectorySeparator(second), StringComparison.OrdinalIgnoreCase);
+
     public TreeNodeViewModel? SelectedNode
     {
         get => _selectedNode;
@@ -299,6 +347,46 @@ public sealed class FolderTreeViewModel : ObservableObject
         }
 
         return selected;
+    }
+
+    /// <summary>
+    /// 그 경로 안(그 경로 자신 포함)을 감시하는 노드들의 감시를 멈추고 그 노드들을 돌려준다. 같은 폴더가 즐겨찾기 아래에 있어도 찾는다.
+    /// Windows는 하위 폴더에 감시 핸들이 열려 있으면 위 폴더의 이름 바꾸기·옮기기를 "접근 거부"로 막는다(2026-12-05 실제 디스크에서 재현).
+    /// </summary>
+    internal IReadOnlyList<TreeNodeViewModel> SuspendWatchingInside(string path)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        var suspended = new List<TreeNodeViewModel>();
+        CollectWatchedInside(Roots, path, suspended);
+        foreach (var node in suspended)
+        {
+            node.StopWatching();
+        }
+
+        return suspended;
+    }
+
+    /// <summary>작업이 실패해 그 자리에 남은 노드들의 감시를 다시 건다 — 그사이 접혔거나 트리에서 빠진 노드는 건너뛴다.</summary>
+    internal void ResumeWatching(IEnumerable<TreeNodeViewModel> nodes)
+    {
+        foreach (var node in nodes.Where(node => node is { IsExpanded: true, Watch: null } && IsAttached(node)))
+        {
+            StartWatching(node);
+        }
+    }
+
+    // 감시는 펼친 폴더에만 있다 — 접힌 가지는 내려가지 않는다
+    private static void CollectWatchedInside(IEnumerable<TreeNodeViewModel> nodes, string path, List<TreeNodeViewModel> found)
+    {
+        foreach (var node in nodes.Where(node => node is { IsPlaceholder: false, IsExpanded: true }))
+        {
+            if (node.Watch is not null && node.FullPath.Length > 0 && PathScope.IsInside(node.FullPath, path))
+            {
+                found.Add(node);
+            }
+
+            CollectWatchedInside(node.Children, path, found);
+        }
     }
 
     private static bool IsAttached(TreeNodeViewModel node)

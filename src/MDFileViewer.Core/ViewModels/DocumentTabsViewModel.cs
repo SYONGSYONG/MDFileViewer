@@ -102,6 +102,29 @@ public sealed class DocumentTabsViewModel : ObservableObject
         return _tabs.Count == 0 ? null : _tabs[Math.Min(index, _tabs.Count - 1)];
     }
 
+    /// <summary>탭을 <paramref name="index"/> 자리로 옮긴다 (01 F-45). 활성 탭은 그대로다. 옮겼으면 <c>true</c>.</summary>
+    public bool Move(DocumentTabViewModel tab, int index)
+    {
+        var current = _tabs.IndexOf(tab);
+        if (current < 0 || index < 0 || index >= _tabs.Count || index == current)
+        {
+            return false;
+        }
+
+        _tabs.Move(current, index);
+        return true;
+    }
+
+    /// <summary>탭을 <paramref name="offset"/>만큼(-1 왼쪽, +1 오른쪽) 옮길 자리가 있는지.</summary>
+    public bool CanMove(DocumentTabViewModel tab, int offset)
+    {
+        var current = _tabs.IndexOf(tab);
+        return current >= 0 && current + offset >= 0 && current + offset < _tabs.Count;
+    }
+
+    /// <summary>탭을 한 칸 옮긴다(-1 왼쪽, +1 오른쪽).</summary>
+    public bool MoveBy(DocumentTabViewModel tab, int offset) => CanMove(tab, offset) && Move(tab, _tabs.IndexOf(tab) + offset);
+
     /// <summary>활성 탭에서 <paramref name="offset"/>만큼 떨어진 탭(끝에서 반대쪽으로 돈다). 탭이 없으면 <c>null</c>.</summary>
     public DocumentTabViewModel? Next(int offset)
     {

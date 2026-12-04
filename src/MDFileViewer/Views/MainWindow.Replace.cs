@@ -29,6 +29,13 @@ public partial class MainWindow
 
     private bool MatchCase => MatchCaseToggle.IsChecked == true;
 
+    private bool UseRegex => RegexToggle.IsChecked == true;
+
+    // 찾기 줄의 토글 셋 (01 F-28·F-41)
+    private bool WholeWord => WholeWordToggle.IsChecked == true;
+
+    private SearchOptions FindOptions => new(MatchCase, WholeWord, UseRegex);
+
     /// <returns>키를 처리했으면 <c>true</c>.</returns>
     private bool TryHandleReplaceKey(Key key, ModifierKeys modifiers)
     {
@@ -127,7 +134,8 @@ public partial class MainWindow
 
     private void SyncPreviewHighlight(string? term)
     {
-        (string Term, bool MatchCase)? wanted = string.IsNullOrEmpty(term) ? null : (term, MatchCase);
+        // 미리보기는 글자 그대로만 찾는다 — 단어 단위·정규식일 때는 칠하지 않는다(편집기가 찾지 않은 곳까지 칠하지 않게)
+        (string Term, bool MatchCase)? wanted = string.IsNullOrEmpty(term) || UseRegex || WholeWord ? null : (term, MatchCase);
         if (wanted == _previewHighlight)
         {
             return;
@@ -142,7 +150,7 @@ public partial class MainWindow
     // 찾을 말을 치는 대로 보여 준다. 지금 선택의 앞에서부터 찾아, 치는 동안 같은 곳에 머문다
     private void OnEditorFindTextChanged(object sender, TextChangedEventArgs e) => FindFrom(Editor.SelectionStart);
 
-    private void OnMatchCaseChanged(object sender, RoutedEventArgs e) => FindFrom(Editor.SelectionStart);
+    private void OnEditorFindOptionChanged(object sender, RoutedEventArgs e) => FindFrom(Editor.SelectionStart);
 
     private void OnEditorFindNextClick(object sender, RoutedEventArgs e) => FindInEditor(forward: true);
 
@@ -187,15 +195,15 @@ public partial class MainWindow
 
         // 지금 선택이 찾은 곳이면 그 뒤(앞)에서 이어 찾는다. 아니면 커서 자리에서 찾는다
         var match = forward
-            ? TextSearch.FindNext(text, pattern, Editor.SelectionStart + Editor.SelectionLength, MatchCase)
-            : TextSearch.FindPrevious(text, pattern, Editor.SelectionStart, MatchCase);
+            ? TextSearch.FindNext(text, pattern, Editor.SelectionStart + Editor.SelectionLength, FindOptions)
+            : TextSearch.FindPrevious(text, pattern, Editor.SelectionStart, FindOptions);
         ShowMatch(match, text);
     }
 
     private void FindFrom(int offset)
     {
         var text = Editor.Document.Text;
-        ShowMatch(TextSearch.FindNext(text, EditorFindBox.Text, Math.Min(offset, text.Length), MatchCase), text);
+        ShowMatch(TextSearch.FindNext(text, EditorFindBox.Text, Math.Min(offset, text.Length), FindOptions), text);
     }
 
     private void ShowMatch(TextMatch? match, string text)
@@ -217,14 +225,17 @@ public partial class MainWindow
     private void ReplaceOne()
     {
         var document = Editor.Document;
+        var text = document.Text;
         var start = Editor.SelectionStart;
-        if (!TextSearch.IsMatch(document.Text, start, Editor.SelectionLength, EditorFindBox.Text, MatchCase))
+        var options = FindOptions;
+        if (!TextSearch.IsMatch(text, start, Editor.SelectionLength, EditorFindBox.Text, options))
         {
             FindInEditor(forward: true);
             return;
         }
 
-        var replacement = ReplacementBox.Text;
+        // 정규식이면 바꿀 말의 $1 등을 이곳에서 잡힌 묶음으로 채운다
+        var replacement = TextSearch.GetReplacement(text, new TextMatch(start, Editor.SelectionLength), EditorFindBox.Text, ReplacementBox.Text, options);
         document.Replace(start, Editor.SelectionLength, replacement);
         Editor.Select(start + replacement.Length, 0);
         FindInEditor(forward: true);
@@ -233,18 +244,31 @@ public partial class MainWindow
     private void OnReplaceAllClick(object sender, RoutedEventArgs e)
     {
         var document = Editor.Document;
-        var matches = TextSearch.FindAll(document.Text, EditorFindBox.Text, MatchCase);
-        if (matches.Count > 0)
+        var text = document.Text;
+        var pattern = EditorFindBox.Text;
+        var options = FindOptions;
+        var matches = TextSearch.FindAll(text, pattern, options, out var timedOut);
+
+        // 바꿀 글은 고치기 전의 글에서 미리 만든다 — 정규식의 $1은 곳마다 다르다.
+        // 시간 제한에 걸리면 아무것도 바꾸지 않는다 — 일부만 바꾸고 "모두 바꿨다"고 하지 않는다(리뷰 2026-12-05)
+        var replacements = timedOut || matches.Count == 0 ? null : TextSearch.TryGetReplacements(text, matches, pattern, ReplacementBox.Text, options);
+        if (timedOut || (matches.Count > 0 && replacements is null))
+        {
+            RefreshMatches();
+            _viewModel?.ShowStatus(UiText.ReplaceAllTimedOut);
+            return;
+        }
+
+        if (replacements is not null)
         {
             // 한 묶음으로 바꿔 실행 취소 한 번에 모두 되돌아가게 한다. 뒤에서부터 바꿔야 앞쪽 위치가 밀리지 않는다.
             // 문서를 통째로 갈아 끼우지 않는다 — 커서와 스크롤이 제자리에 남고 실행 취소 기록에 문서 전체가 두 벌 쌓이지 않는다
-            var replacement = ReplacementBox.Text;
             document.BeginUpdate();
             try
             {
                 for (var index = matches.Count - 1; index >= 0; index--)
                 {
-                    document.Replace(matches[index].Start, matches[index].Length, replacement);
+                    document.Replace(matches[index].Start, matches[index].Length, replacements[index]);
                 }
             }
             finally
@@ -269,12 +293,29 @@ public partial class MainWindow
         }
 
         var pattern = EditorFindBox.Text;
-        var matches = TextSearch.FindAll(text ?? Editor.Document.Text, pattern, MatchCase);
+        var options = FindOptions;
+        var matches = TextSearch.FindAll(text ?? Editor.Document.Text, pattern, options, out var timedOut);
         _searchHighlight.SetMatches(matches, Editor.TextArea.TextView);
         SyncPreviewHighlight(pattern);
         if (pattern.Length == 0)
         {
             MatchCountText.Text = string.Empty;
+            return;
+        }
+
+        // 치는 도중의 식은 대개 미완성이다 — "결과 없음"과 구분해 알려 준다
+        if (!TextSearch.IsValidPattern(pattern, options))
+        {
+            MatchCountText.Text = UiText.RegexInvalid;
+            MatchCountText.SetResourceReference(TextBlock.ForegroundProperty, "Status.Danger");
+            return;
+        }
+
+        // 너무 오래 걸리는 식은 "결과 없음"이 아니다 — 찾은 개수도 일부뿐이다
+        if (timedOut)
+        {
+            MatchCountText.Text = UiText.RegexTimedOut;
+            MatchCountText.SetResourceReference(TextBlock.ForegroundProperty, "Status.Danger");
             return;
         }
 

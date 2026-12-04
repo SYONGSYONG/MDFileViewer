@@ -58,6 +58,19 @@ public sealed class TreeNodeViewModel : ObservableObject
     /// <summary>폴더·드라이브 노드(우클릭 메뉴의 폴더 항목, 즐겨찾기 추가 대상).</summary>
     public bool IsFolderLike => !IsPlaceholder && Kind is not (TreeNodeKind.ThisPc or TreeNodeKind.Favorites or TreeNodeKind.MarkdownFile);
 
+    /// <summary>
+    /// 이름을 바꾸고·지우고·옮길 수 있는 보통 폴더 (01 F-43·F-44). 드라이브와 즐겨찾기 바로 아래 항목(바로 가기 구실)은 아니다.
+    /// </summary>
+    public bool IsPlainFolder => Kind == TreeNodeKind.Folder && !IsPlaceholder && !IsFavoriteEntry;
+
+    /// <summary>
+    /// 잘라내 둔 항목 (01 F-44). 붙여 넣을 때까지 흐리게 보인다. 트리가 기억한 경로로 가린다 — 다시 읽어 새로 만들어진 노드도 흐리게 보인다.
+    /// </summary>
+    public bool IsCut => !IsPlaceholder && FullPath.Length > 0 && _owner.CutPath is { } cut
+        && string.Equals(cut, FullPath, StringComparison.OrdinalIgnoreCase);
+
+    internal void NotifyCutChanged() => OnPropertyChanged(nameof(IsCut));
+
     public ReadOnlyObservableCollection<TreeNodeViewModel> Children { get; }
 
     public bool HasExpander => _children.Count > 0;

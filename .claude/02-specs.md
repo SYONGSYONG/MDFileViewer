@@ -556,7 +556,7 @@ MDFileViewer.exe --unassociate
   "layout": { "treePanelWidth": 320, "editorSplitRatio": 0.5, "isOutlineVisible": false },
   "theme": "System",
   "lastFolder": "D:\\Docs",
-  "editor": { "showLineNumbers": true, "wordWrap": true },
+  "editor": { "showLineNumbers": true, "wordWrap": true, "fontSize": 14 },
   "favorites": ["D:\\Docs", "C:\\Notes"],
   "tabs": { "files": [{ "path": "D:\\Docs\\a.md", "isPreview": false }], "activeIndex": 0 },
   "declinedShellReregistrationExe": null,
@@ -629,6 +629,11 @@ MDFileViewer.exe --unassociate
 | `ReleaseNotesFileName` | `release-notes.md` | 릴리즈 노트 문서 (§17.15) |
 | `MaxEmbeddedImageBytes` | 10MB | HTML로 내보낼 때 파일 안에 넣는 그림 하나의 최대 크기. 넘으면 원래 주소로 남긴다 (§17.17) |
 | `MaxHeadingLevel` | 6 | Markdown 제목의 가장 깊은 단계 — 서식 단축키와 제목 단계 드롭다운 (§17.19) |
+| `EditorFontSizes` | 10, 11, 12, 13, 14, 16, 18, 20, 24, 28, 32 | 편집기 글꼴 크기 단계(DIP) (§17.30) |
+| `DefaultEditorFontSize` | 14 | 편집기 글꼴의 기본 크기 — `Ctrl+0`, 설정값이 범위 밖일 때 (§17.30) |
+| `RegexSearchTimeout` | 500ms | 편집기의 정규식·단어 단위 찾기 한 번에 주는 시간 (§17.31) |
+| `CodeLanguageChoices` | 20개 | 언어 메뉴에 보이는 이름 (§17.29) |
+| `DiagramLanguageName` | `mermaid` | 다이어그램 코드 블록의 언어 이름 (§17.16·§17.29) |
 | `MaxFileNameLength` | 255 | 새 문서·이름 바꾸기에서 받는 파일 이름(확장자 포함)의 최대 길이 — NTFS의 한 구성 요소 한계 (§17.18) |
 | `InstanceMutexName` | `MDFileViewer.Instance.<AppId>` | 앱이 켜져 있음을 설치·제거 프로그램에 알리는 뮤텍스 이름 (§15.1) |
 | `PrimaryInstanceMutexName` | `MDFileViewer.Primary.<AppId>` | 열기 요청을 받는 창(먼저 뜬 앱)이 쥐는 뮤텍스 이름 (§17.14) |
@@ -1397,6 +1402,11 @@ WebView2의 찾기 API(`CoreWebView2.Find`)를 기본 찾기 창 없이 쓰고, 
   - `Core/Services/MarkdownFormatter` — 서식 로직(순수 함수). `Apply(text, selectionStart, selectionLength, MarkdownFormat)` →
     `TextEdit(Start, Length, Text, SelectionStart, SelectionLength)`: "문서의 이 범위를 이 글로 바꾸고, 그 뒤 이렇게 선택하라". 편집기 부품을 모른다.
     `GetHeadingLevel(lineText)`는 도구 모음의 제목 단계 표시에 쓴다.
+  - **인라인 코드 (2026-11-26, 같은 날 두 번 바뀜):** `MarkdownFormat.Code`는 `MarkdownFormatter.Code.cs`의 `ToggleCode`가 맡고, 늘 `ToggleInline`이다.
+    코드 버튼이 여러 줄·빈 줄에서 코드 블록을 넣던 것(같은 날 오전)은 걷어냈다 — 코드 블록은 §17.29의 메뉴가 맡는다(`Apply`의 `newLine` 인수도 뺐다).
+    `SpansLines(text, selectionStart, selectionLength)`: 끝의 공백·줄 끝을 뺀 선택에 `\n`이 있는지. 참이면 `Apply`는 아무것도 바꾸지 않는 `TextEdit`를 돌려주고,
+    창(`ApplyFormat`)은 그 전에 `UiText.CodeNeedsOneLine`을 상태 줄에 띄우고 돌아간다.
+    테스트: `MarkdownFormatterTests`의 `Code_WrapsOrUnwraps`·`Code_IsAlwaysInline`·`Code_MultiLineSelection_ChangesNothing`·`SpansLines_*`.
   - `Core/Models/MarkdownFormat`(enum — Bold, Italic, Strikethrough, Code, Link, Paragraph, Heading1~6, BulletList, NumberedList, TaskList, Quote),
     `Core/Models/TextEdit`(record).
   - `Core/Services/TextSearch` — 찾기·바꾸기 로직(순수 함수). `FindNext`·`FindPrevious`(끝에서 처음으로 돌아감), `FindAll`(겹치지 않게 전부),
@@ -1623,6 +1633,146 @@ WebView2의 찾기 API(`CoreWebView2.Find`)를 기본 찾기 창 없이 쓰고, 
 - **키 — `MainWindow.Formatting.cs`:** `PreviewKeyDown`에서 `Tab`·`Shift+Tab`을 받아 `TryMoveInTable`(읽기 전용·사각형 선택·여러 줄 선택이면 넘긴다),
   `Ctrl+Shift+T`와 도구 모음 `표` 버튼(`FormatTableButton`)은 `InsertTable`.
 
+### 17.29 코드 블록 언어 고르기 (01 F-39, 2026-11-26)
+
+- **Core `MarkdownFormatter.Code.cs`** (§17.19의 코드 블록과 같은 파일, 순수 함수):
+  - `SetCodeLanguage(text, selectionStart, selectionLength, language, newLine)` → `TextEdit`. 선택의 시작이 코드 블록 안이면 여는 울타리의
+    "기호 뒤 ~ 줄 끝"을 `language`로 바꾼다. 밖이면 선택이 걸친 줄 전체를 ```` ```language ```` … ```` ``` ````로 감싼다(공백뿐이면 빈 블록).
+  - `GetCodeLanguage(text, offset)` → 블록 안이면 여는 울타리 뒤의 첫 낱말(없으면 빈 문자열), 밖이면 `null`. 메뉴의 체크 표시에 쓴다.
+  - `FindFence`: 문서 처음부터 줄마다 울타리를 세어 `offset`이 든 줄을 품은 블록의 여는 울타리를 찾는다(울타리 줄 포함, 닫히지 않은 블록은 글 끝까지).
+    울타리는 들여쓰기 3칸까지, ``` 또는 `~~~` 3개 이상. 백틱 울타리는 같은 줄 뒤에 백틱이 없어야 하고, 닫는 울타리는 같은 기호로 그 이상 길고 뒤에 글이 없다(CommonMark).
+    위에서부터 세는 까닭 — "안인가 밖인가"는 줄 하나로 알 수 없다. `TableEditor`에도 같은 규칙의 판별이 있다(§17.28, 합치지 않았다).
+  - `RemoveCodeBlock(text, selectionStart, selectionLength)` → `TextEdit?` (2026-11-26 추가). `FindFence`로 찾은 여는 줄부터 `FindClosingLine`이 찾은 닫는 줄까지를
+    본문(닫는 줄 앞의 줄 끝 글자는 뺀다)으로 바꾼다. 닫히지 않은 블록은 여는 줄만 사라진다. 선택은 여는 줄의 길이만큼 당기고 본문 범위 안으로 맞춘다.
+    블록 밖이면 `null`. 닫는 줄의 조건(`Closes`)은 `FindFence`와 같이 쓴다. 전에 코드 버튼이 하던 벗기기(줄 모양만 보던 `RemoveSelectedFence`·`RemoveSurroundingFence`)는 지웠다.
+- **App `MainWindow.Formatting.cs`:** `CodeLanguageButton`(글자는 "코드 블록")을 누르면 `ContextMenu`를 만든다(제목 단계 메뉴와 같은 방식) — "언어 없음", 구분선,
+  `AppConstants.CodeLanguageChoices`, 구분선, "코드 블록 풀기"(`GetCodeLanguage`가 `null`이면 꺼 둔다). 언어를 고르면 `SetCodeLanguage`, 풀기는 `RemoveCodeBlock`
+  → `ApplyTextEdit`(실행 취소 한 단계). 사각형 선택이면 하지 않는다.
+- **테스트:** `CodeLanguageTests` — 블록 안(이름 넣기·바꾸기·지우기, 커서 위치, `~~~`·긴 울타리·닫히지 않은 블록, CRLF), 블록 밖(빈 줄·한 줄·여러 줄),
+  `GetCodeLanguage`, 메뉴의 이름 20개에 `CodeHighlighter`가 색을 입히는지, `RemoveCodeBlock_*`(블록 안·울타리 줄 위·닫히지 않은 블록·블록 밖·CRLF·겹친 울타리).
+  구현 전 컴파일 실패 확인.
+
+### 17.30 편집기 글꼴 크기 (01 F-40, 2026-11-26)
+
+- **Core `Services/EditorFontSize`:** `Larger`·`Smaller`(`AppConstants.EditorFontSizes`에서 지금보다 크거나 작은 가장 가까운 단계 — `ZoomViewModel`과 같은 방식),
+  `Normalize`(수가 아니거나 10~32 밖이면 14).
+- **설정:** `EditorSettings.FontSize`(§10 `editor.fontSize`). `JsonSettingsStore.Sanitize`가 `Normalize`로 맞춘다 — 다른 편집기 항목은 그대로 둔다.
+  항목이 없던 판의 설정 파일은 기본값 14다. 창을 닫을 때 저장한다(줄 번호·줄 바꿈과 같다).
+- **App:** `MainWindow.EditorFontSize` 속성(`Editor.FontSize`). `Editor.PreviewMouseWheel`에서 `Ctrl`이 눌렸으면 처리하고 `Handled`
+  (편집기가 스크롤하지 않게). 키는 §17.19의 `OnEditorPreviewKeyDown`에서 `TryHandleFontSizeKey` — `Ctrl+OemPlus`(`Shift`가 함께 눌려도)·`Ctrl+Add`,
+  `Ctrl+OemMinus`·`Ctrl+Subtract`, `Ctrl+D0`·`Ctrl+NumPad0`. 터널링이라 창의 줌 `KeyBinding`보다 먼저 온다 — 편집기에 포커스가 없으면 불리지 않아 뷰어 줌은 그대로다.
+  한글 조합 중(`Key.ImeProcessed`)에는 받지 않는다.
+- **테스트:** `EditorFontSizeTests` — 단계 이동, `Normalize`, 설정 저장·읽기·범위 밖 값. 키·휠은 실행 확인으로 본다.
+
+### 17.31 편집기 찾기 — 단어 단위·정규식 (01 F-41, 2026-11-26)
+
+- **Core `TextSearch.Patterns.cs`**(`TextSearch`를 partial로 나눴다): `SearchOptions(MatchCase, WholeWord, UseRegex)` 레코드와 그것을 받는
+  `FindNext`·`FindPrevious`·`FindAll`·`IsMatch` 오버로드, `IsValidPattern`, `GetReplacement`. 옵션 둘이 다 꺼져 있으면 지금의 글자 비교(`Ordinal`)로 넘긴다 —
+  `bool matchCase`를 받는 기존 메서드와 폴더 안 내용 검색(§17.21)은 그대로다.
+- **정규식 만들기:** 정규식이 아니면 `Regex.Escape`. 단어 단위면 `(?<![\p{L}\p{N}_])(?:식)(?![\p{L}\p{N}_])`로 감싼다 — `\b`는 기호로 시작·끝나는 말(`c++`)에서
+  경계를 잡지 못해 쓰지 않는다. 옵션은 `CultureInvariant | Multiline`(+ 대소문자를 가리지 않으면 `IgnoreCase`), 시간 제한 `RegexSearchTimeout`.
+- **줄 끝 (리뷰 2026-11-26):** .NET의 `$`는 `\n` 앞에서만 맞고 `.`은 `\r`도 잡는다 — CRLF 문서에서 `글$`를 찾지 못하고 `.+`를 바꾸면 `\r`이 지워졌다.
+  `AdaptToLineEndings`가 식의 `$`를 `(?=\r?$)`로, `.`을 `[^\r\n]`으로 바꿔 넣는다. `\` 뒤의 글자와 대괄호 안(`[.$]`, 여는 대괄호 바로 뒤의 `^`·`]` 포함)은 그대로 둔다.
+  단어 단위와 함께 켰을 때는 감싸기 전의 식을 먼저 만들어 본다 — `a)(b`가 감싼 뒤에 맞는 식이 되지 않게.
+- **실패 처리:** 잘못된 식(`ArgumentException`)은 `IsValidPattern` = `false`, 찾기는 빈 결과. 시간 초과(`RegexMatchTimeoutException`)는 그때까지 찾은 곳만. 예외를 UI로 올리지 않는다.
+- **길이 0인 곳**은 건너뛴다. `FindPrevious`는 `FindAll`의 목록에서 고른다(정규식은 뒤에서부터 찾으면 다른 곳이 나올 수 있다).
+  `IsMatch`는 그 자리에서 시작한 첫 일치가 선택과 길이까지 같을 때다.
+- **바꾸기:** `GetReplacement`·`GetReplacements`가 정규식일 때 `Match.Result(바꿀 말)`로 `$1`을 채운다. 그곳을 다시 맞춰 보지 못하면(시간 초과 등)
+  원래 글을 그대로 돌려준다(`$1`을 글자로 넣지 않는다). 모두 바꾸기는 고치기 전의 글에서 `GetReplacements`로 곳마다 바꿀 글을 먼저 만들고(식은 한 번만 만든다)
+  §17.19대로 뒤에서부터 바꾼다.
+- **App `MainWindow.Replace.cs`:** `FindOptions`가 토글 셋(`MatchCaseToggle`·`WholeWordToggle`·`RegexToggle`)을 읽는다. `RefreshMatches`는 식이 잘못됐으면
+  `UiText.RegexInvalid`를 보여 준다. `SyncPreviewHighlight`는 단어 단위·정규식일 때 미리보기에 말을 보내지 않는다.
+- **테스트:** `TextSearchOptionsTests` — 단어 단위(영문·한글·기호가 든 말), 정규식(길이가 다른 일치, 빈 일치, 줄마다의 `^`, 대소문자, `maxCount`), 잘못된 식,
+  `FindNext`·`FindPrevious`의 돌아감, `IsMatch`, `GetReplacement`. 구현 전 컴파일 실패 확인.
+
+- **시간 초과 알리기 (2026-12-05 리뷰 반영):** `FindAll(…, out timedOut)`이 시간 제한에 걸렸는지 알린다 — 편집기는 개수 자리에 `RegexTimedOut`.
+  `TryGetReplacements`는 한 곳이라도 시간 초과면 바로 멈추고 `null` — 모두 바꾸기는 아무것도 바꾸지 않고 `ReplaceAllTimedOut`을 알린다(곳마다 0.5초씩 쌓이지 않는다).
+  테스트: `TextSearchOptionsTests`의 `(a+)+$`(40자 + `!`) — .NET이 최적화로 피하지 못해 시간 제한에 걸리는 것을 확인했다.
+### 17.32 번호 목록 번호 다시 매기기 (01 F-42, 2026-11-26)
+
+- **Core `Services/ListRenumbering`**(순수 함수):
+  - `RenumberList(text, caretOffset)` → `TextEdit?`. 커서 줄이 번호 항목이 아니거나 바꿀 것이 없으면 `null`.
+  - `RenumberBelow(text, offset)`(internal) → 그 항목 아래만 이어 매긴 글. `ListContinuation.OnEnter`가 새 항목을 끼워 넣은 글에 부른다.
+  - 항목 줄은 `들여쓰기 + 숫자 + [.)] + 공백`(§17.23과 같은 꼴). 커서 줄에서 위·아래로 가며 같은 들여쓰기·같은 구분 기호의 항목을 모으고,
+    빈 줄과 더 들여쓴 줄은 건너뛰고, 그 밖의 줄에서 멈춘다. k번째 항목의 번호는 `첫 번호 + k`. 번호 자리만 바꾼다(뒤에서부터 — 앞쪽 위치가 밀리지 않게).
+    첫 항목은 적힌 그대로 둔다(`01.`도 고치지 않는다). 커서는 앞쪽에서 달라진 길이만큼 옮기고, 바뀌는 번호 안에 있었으면 새 번호 뒤에 둔다. 번호가 `long`을 넘으면 손대지 않는다.
+- **`TextEdit.FromChange(before, after, selectionStart)`:** 글 전체의 앞뒤를 견주어 같은 머리·꼬리를 뺀 가운데만 담는다 — 여러 줄의 번호를 고친 결과를
+  `Document.Replace` 한 번(실행 취소 한 단계)으로 적용한다. `Enter`는 번호가 실제로 바뀔 때만 이것을 쓰고, 아니면 전처럼 "커서 자리에 넣기" 하나다. 같은 머리·꼬리가 서로게이트 쌍의 가운데에서 끝나면 한 글자 물린다.
+- **코드 리뷰(code-reviewer, 2026-11-26):** CRITICAL 없음, HIGH 1(§17.31 줄 끝 — 고침). 반영 — `GetReplacements`(식 한 번, 실패 시 원래 글), 단어 단위일 때 미리보기 형광펜 끔,
+  첫 항목 그대로 두기, 서로게이트 쌍, 단어 단위가 잘못된 식을 가리던 것. **고치지 않고 남긴 것:** 번호 다시 매기기와 `Enter`는 코드 블록 안의 번호 줄도 목록으로 본다(01 F-42 한계),
+  번호가 여러 줄 바뀌면 `Document.Replace` 한 번의 범위가 첫 변경부터 마지막 변경까지다(사이 줄의 표시가 다시 그려진다), `Ctrl+Alt+7`과 `AltGr` 자판(§17.19와 같다),
+  시간 제한에 걸린 모두 바꾸기는 찾은 데까지만 바꾼다.
+- **App:** `OnEditorPreviewKeyDown`에서 `Ctrl+Alt+7` → `RenumberList()`(결과가 없으면 `UiText.RenumberNothing`을 상태 표시줄에).
+- **테스트:** `ListRenumberingTests` — 차례 매기기, 첫 번호 유지, 안쪽 목록·빈 줄 건너뛰기, 목록의 끝, 커서 위치, CRLF, `null` 경우, `Enter` 뒤 아래 번호. 구현 전 컴파일 실패 확인.
+
+### 17.33 폴더 관리, 옮기기·복사, 탭 순서 (01 F-43·F-44·F-45, 2026-11-26)
+
+새 패키지 없음. §17.18(md 파일 관리)의 구성과 규칙을 그대로 넓혔다.
+
+- **이름 규칙 — `FileNameRules.TryNormalizeFolder(input, out error)`:** 앞뒤 공백 제거 → 빈 이름 → 금지 글자 → 점으로 끝나는 이름(Windows가 조용히 떼어 낸다)
+  → 첫 점 앞이 장치 이름 → `MaxFileNameLength`. 확장자를 붙이지 않는다.
+- **`IFileOperations` (실제 `FileOperations`):**
+  - `IsFolder(path)`, `CreateFolder(path)`(같은 이름의 파일·폴더가 있으면 `IOException` — `Directory.CreateDirectory`는 조용히 넘어가므로 먼저 본다).
+  - `Rename(path, newPath)`가 폴더와 다른 폴더로 옮기기까지 맡는다. 파일은 `File.Move(overwrite: false)`(다른 드라이브도 된다).
+    폴더는 새 경로가 이미 있으면(대소문자만 다른 자기 자신은 제외) 실패하고, 같은 드라이브면 `Directory.Move`, 다른 드라이브면
+    `Microsoft.VisualBasic.FileIO.FileSystem.MoveDirectory`(복사한 뒤 지운다 — 공유 프레임워크에 든 것, §17.18).
+  - `CopyFolder(source, target)` — 대상이 있으면 실패, 없으면 `FileSystem.CopyDirectory(overwrite: false)`. 자기 안으로 복사하는 요청의
+    `InvalidOperationException`은 `IOException`으로 바꾼다.
+  - `Delete(path, toRecycleBin)`가 폴더면 `FileSystem.DeleteDirectory(…SendToRecycleBin…)` 또는 `Directory.Delete(recursive: true)`.
+- **경로 따라가기 — `PathScope`:** `IsInside(path, folder)`(있던 것 — 자신 포함)로 "그 폴더 안의 탭·즐겨찾기"를 가리고, `Rebase(path, oldFolder, newFolder)`로
+  새 경로를 만든다(`Path.GetRelativePath` — 바뀐 부분 아래의 이름은 적힌 그대로). `FavoritesList.Rebase`·`RemoveUnder`는 순서를 지키고 바뀐 것이 있을 때만 한 번 알린다.
+- **`MainViewModel.Folders.cs` (F-43):** `NewFolderCommand`(폴더·드라이브·즐겨찾기 항목), `RenameFolderCommand`·`DeleteFolderCommand`(`TreeNodeViewModel.IsPlainFolder` —
+  종류가 `Folder`이고 즐겨찾기 바로 아래 항목이 아닌 노드).
+  - 새 폴더: `PromptText` → `ResolveFolderPath`(이름 규칙 + `UnlessTaken`) → `CreateFolder` → 부모 노드 다시 읽기 → `Tree.RevealAsync`(고른다).
+  - 이름 바꾸기: 그 안에 저장 안 한 탭이 있으면 알리고 그만둔다 → `Rename` → `FollowMovedPathAsync` → 부모 다시 읽기 → 그 안에 보이는 문서가 있으면 그 문서를, 없으면 그 폴더를 고른다.
+  - 삭제: 확인(휴지통 유무에 따른 문구, 저장 안 한 탭 경고) → `Delete` → 그 안의 탭을 저장 확인 없이 닫는다(보이는 탭은 마지막에) → 즐겨찾기에서 뺀다 →
+    부모 다시 읽기 → 고른 것이 그 안이었으면 보이는 문서(없으면 부모)를 고른다.
+  - **`FollowMovedPathAsync(oldPath, newPath)`** — 파일·폴더 공통. 그 경로 안의 탭마다 `DocumentTabViewModel.Rename`(§17.18과 같은 이유로 `FilePath` setter를 쓰지 않는다),
+    보이는 탭이었으면 `Document.ShowTabAsync`로 다시 보여 주고(제목·감시가 새 경로를 따른다), `FavoriteFolders.Rebase`.
+- **`MainViewModel.Transfer.cs` (F-44):** `CutCommand`·`CopyCommand`(md 파일·보통 폴더), `PasteCommand`(폴더류·md 파일, 잡아 둔 것이 있을 때).
+  잡아 둔 것은 노드 하나(`_transferSource`)와 잘라내기 여부뿐이다 — Windows 클립보드를 쓰지 않는다. 잘라낸 노드는 `IsCut`으로 흐리게 보인다.
+  - 붙여넣기: 대상 노드는 폴더면 그 노드, md 파일이면 그 부모. 원본이 없어졌으면 알리고 잊는다. 폴더를 자기 안(`IsInside(대상, 원본)`)에 넣는 것은 막는다.
+  - 옮기기: 같은 폴더면 상태 줄만, 대상에 같은 이름이 있으면 알림, 저장 안 한 탭이 있으면 알림 → `Rename` → `FollowMovedPathAsync` → 옛 부모 다시 읽기.
+  - 복사: `FindFreeCopyPath` — 원래 이름, `이름 - 복사본`, `이름 - 복사본 2`…(`MaxCopyNameNumber` 99, 파일은 확장자 앞) 가운데 비어 있는 첫 경로 → `CopyFile`/`CopyFolder`.
+  - 끝: 대상 노드 다시 읽기 → 붙인 것을 고른다(열지 않는다) → 상태 줄. 옮긴 뒤에는 잡아 둔 것을 잊고, 복사해 둔 것은 남긴다.
+- **탭 순서 (F-45):** `DocumentTabsViewModel.Move(tab, index)`·`CanMove`·`MoveBy`(`ObservableCollection.Move` — 활성 탭은 그대로, `Snapshot`이 새 순서를 담는다).
+  `MoveTabLeftCommand`·`MoveTabRightCommand`(탭 우클릭 메뉴). 끌기는 `TabDragOrder.TargetIndex(tabs, dragged, pointerX)`(순수 함수) — 포인터가 옆 탭의 **가운데**를
+  넘어간 데까지 옮긴다. 가운데 기준이라 너비가 다른 탭과 바꾼 직후 같은 포인터 위치에서 되돌아가지 않는다.
+- **App:** `MainWindow.Menus.cs` — 트리 우클릭 메뉴(새 폴더, 잘라내기·복사·붙여넣기, 보통 폴더의 이름 바꾸기·삭제), `OnTreePreviewKeyDown`(`F2`·`Delete`·`Ctrl+X`/`C`/`V` —
+  고른 노드에서 쓸 수 없는 명령이면 키를 가로채지 않는다), 탭 메뉴의 왼쪽·오른쪽으로 이동. `MainWindow.TabDrag.cs` — 탭을 누른 자리를 기억했다가 포인터가
+  `SystemParameters.MinimumHorizontalDragDistance`를 넘으면 `TabStrip`이 마우스를 잡고, 움직일 때마다 탭 컨테이너들의 위치·너비를 재어 `TargetIndex`에 넘긴다.
+  버튼을 떼거나 잡은 것을 잃으면 끝난다. xaml — `IsCut`이면 아이콘·이름의 불투명도 0.45.
+- **실패 처리·로그:** §17.18의 `TryFileOperation`을 그대로 쓴다(예외의 종류 이름만 로그에 남긴다).
+- **테스트:** `FolderManagementRulesTests`(이름 규칙, `IsInside`·`Rebase`, 즐겨찾기 따라가기·빼기, `TabDragOrder`, 탭 `Move`),
+  `MainViewModelFoldersTests`(명령 가능 여부, 새 폴더, 이름 바꾸기 — 탭·즐겨찾기 따라가기·저장 안 한 변경·실패, 삭제 — 확인·취소·휴지통 없음·실패,
+  잘라내기 표시, 옮기기 — 같은 폴더·같은 이름·저장 안 한 변경·폴더와 탭, 복사 — 복사본 이름·파일 노드에 붙이기·폴더, 자기 안에 넣기, 없어진 원본, 탭 이동 명령),
+  `FileOperationsTests`(임시 폴더에서 폴더 만들기·이름 바꾸기·대소문자만 바꾸기·덮지 않음·영구 삭제·복사·자기 안으로 복사, 파일을 다른 폴더로).
+  구현 전 컴파일 실패 확인. **휴지통으로 보내기와 다른 드라이브로 폴더 옮기기는 돌리지 않는다**(사용자의 휴지통·드라이브를 건드린다).
+- **확인하지 못한 것:** 실제 앱에서의 메뉴·키, 탭 끌기의 느낌(탭 줄이 가로로 스크롤된 상태 포함), 잘라낸 항목의 흐림, 휴지통으로 가는 폴더 삭제, 다른 드라이브로 옮기기.
+- **리뷰 (2026-11-26, code-reviewer — CRITICAL·HIGH 없음):** 고친 것 — ① 폴더 삭제·옮기기·복사가 도중에 실패하면 일부만 처리된 채 트리가 낡아 있던 것(실패해도 관련 폴더를 다시 읽는다, 탭은 F-17대로 둔다), ② 잘라내 둔 것을 노드로 붙잡아 다시 읽은 뒤 낡은 노드를 가리키던 것(경로를 기억하고 `FolderTreeViewModel.CutPath`·`FindLoadedNodes`로 가린다 — 새로 만들어진 노드도 흐리게 보인다), ③ 같은 폴더가 즐겨찾기 아래와 내 PC 아래에 함께 보일 때 한쪽만 다시 읽던 것(`ReloadFolderAsync`가 그 경로의 노드를 모두 읽는다), ④ 붙여넣기 도중 다른 것을 잡으면 그것까지 잊던 것, 지운 폴더 안의 것을 잡고 있던 것. **남긴 것:** 끄는 동안 탭 줄이 저절로 스크롤되지 않는다(01 F-45), md 파일 쪽(F-27)의 다시 읽기는 전처럼 노드 하나만 읽는다.
+
+- **감시를 멈춘 채 옮기기·이름 바꾸기·지우기 (2026-12-05 리뷰 HIGH, 실제 디스크에서 재현):** Windows는 하위 폴더에 `FileSystemWatcher` 핸들이 열려 있으면
+  위 폴더의 이름 바꾸기·옮기기를 `IOException`("접근 거부")으로 막는다 — 그 폴더 자신을 감시하는 것은 막지 않고, 지우기는 막히지 않았다.
+  하위 폴더를 펼쳐 두었거나 그 안의 문서를 열어 둔 채(보이는 문서의 폴더를 감시한다, §17.6) 위 폴더를 옮기면 늘 실패했다.
+  `MainViewModel.TryFileOperationUnwatched`가 작업 전에 그 경로 안의 감시를 멈추고(`FolderTreeViewModel.SuspendWatchingInside` — 즐겨찾기 아래 같은 폴더 포함,
+  보이는 문서가 그 안이면 `_activeFileWatch`도), 실패하면 되살린다(`ResumeWatching` — 접혔거나 트리에서 빠진 노드는 건너뜀). 성공하면 다시 읽은 트리와
+  새 경로로 보여 준 문서가 감시를 새로 건다. 폴더 이름 바꾸기·옮기기(파일 옮기기 포함)·폴더 지우기에 쓴다. 테스트: `FileOperationsTests.Rename_FolderWhileSubfolderIsWatched_IsRefusedUntilTheWatchStops`
+  (Windows 동작 고정), `MainViewModelFoldersTests`의 감시 테스트 4개(가짜가 하위 폴더 감시 중이면 거부 — 구현 전 3개 실패 확인).
+- **리뷰 MEDIUM 반영 (2026-12-05):**
+  ① 큰 파일 작업을 화면 스레드 밖에서 — `MainServices.RunFileWork`(앱은 `StaWorker.RunAsync`: STA 스레드를 하나 띄운다 — 셸 파일 작업은 STA에서 불러야 한다, 기본·테스트는 `RunInline`).
+  `TryFileOperationAsync`가 옮기기(`MoveAsync`)·복사(`CopyAsync`)·폴더 지우기에 쓰이고, 도는 동안 `IsFileOperationRunning` — 트리의 파일 명령 7개는 시작하지 않고
+  `FileOperationBusy`를 알리며(`IsRefusedWhileFileWork`), `ConfirmCloseAllAsync`는 닫지 않는다. 폴더 이름 바꾸기·새로 만들기는 금방 끝나 화면 스레드에서 한다.
+  `FileOperations(showShellProgress: true)`(앱)는 폴더 복사·다른 드라이브로 옮기기에 VB `UIOption.AllDialogs`로 Windows 진행 창(취소)을 띄운다.
+  취소(`OperationCanceledException`)는 오류 창 없이 `FileOperationCancelled`, 트리는 실패처럼 다시 읽는다.
+  ② 휴지통 보내기 — VB `FileSystem.DeleteDirectory(OnlyErrorDialogs)`는 셸 확인을 끄면서 "휴지통보다 커서 영구 삭제" 경고까지 꺼 버린다(`FOF_NOCONFIRMATION`).
+  `ShellRecycleBin`이 `SHFileOperation`을 직접 불러 `FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING | FOF_NOERRORUI`(진행 창을 안 띄우면 `FOF_SILENT`)로 지운다.
+  경고에서 그만두면(`fAnyOperationsAborted`) `OperationCanceledException`. md 파일은 진행 창 없이. 휴지통으로 실제 보내는 것은 테스트하지 않는다(사용자 휴지통) —
+  같은 함수를 휴지통 없이 불러 호출 구조를 확인한다(`FileOperationsTests.ShellDelete_*`). **영구 삭제 경고가 실제로 뜨는지는 큰 폴더로 사람이 확인해야 한다.**
+  ③ 잡아 둔 경로 따라가기 — `FollowHeldTransfer`(폴더 이름 바꾸기·옮기기의 `FollowMovedPathAsync`, 파일 이름 바꾸기)가 `_transferPath`와 잘라낸 표시를 옮긴다.
+  잘라내 붙인 뒤에는 옮겨 간 경로도 잊는다. 최근 문서·뒤로 기록·검색 범위는 옛 경로 그대로다(그 항목을 고를 때 "없음"으로 알린다).
+  ④ 정규식 시간 초과 — §17.31.
+  **고치지 않은 LOW:** 대소문자만 바꾼 폴더 안 파일의 트리 선택이 옛 노드에 남을 수 있음, 지울 때 즐겨찾기에서 빠지는 것을 알리지 않음, 폴더 복사가 정션을 따라감,
+  탭 끌기 중 낡은 배치로 잼(실제 화면 확인 필요). 정규식을 칠 때마다 식을 다시 만든다(캐시 없음).
 ## 변경 이력
 
 - 2026-11-17: 최초 작성 — 스택, 의존성(승인 3·요청 4), 구조, 렌더링 안 A/B, 셸 통합 레지스트리, 설정 스키마, PoC 6건, 테스트 전략.
@@ -1682,6 +1832,12 @@ WebView2의 찾기 API(`CoreWebView2.Find`)를 기본 찾기 창 없이 쓰고, 
 - 2026-11-26: §17.26 편집기 → 미리보기 줄 단위 스크롤 동기화(`SyncScrollAsync`, `syncToLine`), §17.27 목차가 읽는 곳을 따라가기(`GetReadingPositionAsync`, `OutlineViewModel.ActiveHeading`), §17.28 표 편집 도우미(`TableEditor`) (01 F-36~F-38). §17.1 스크롤 동기화 고침.
 - 2026-11-26: 2차 코드 리뷰 반영 — §17.24 존재 확인과 폴더 훑기를 함께, 여러 창의 기록 잇기, `PathScope`; §17.25 줄 번호 순서를 가정하지 않음.
 - 2026-11-26: §17.24 최근 문서·최근 폴더(`RecentList`, `AppSettings.Recent`), §17.25 검색 결과의 줄로 이동(`data-line`, `ScrollToLineAsync`) (01 F-34·F-35).
+- 2026-11-26: §17.19 코드 버튼이 여러 줄·빈 줄에서 코드 블록을 넣음(`MarkdownFormatter.Code.cs`, `Apply`의 `newLine` 인수).
+- 2026-11-26: §17.29 코드 블록 언어 고르기(F-39), §17.30 편집기 글꼴 크기(F-40), §17.31 단어 단위·정규식 찾기(F-41), §17.32 번호 다시 매기기(F-42). §10 `editor.fontSize`, §12 상수 5개.
+- 2026-11-26: §17.19 코드 버튼을 인라인 전용으로(`SpansLines`, `Apply`의 `newLine` 뺌), §17.29 `RemoveCodeBlock`·"코드 블록 풀기".
+- 2026-11-26: §17.33 폴더 관리(F-43), 옮기기·복사(F-44), 탭 순서(F-45) — `IFileOperations`에 `IsFolder`·`CreateFolder`·`CopyFolder`, `Rename`·`Delete`가 폴더도 맡음.
 - 2026-11-30: §8.5 md 파일 연결(`FileAssociationService`, `IRegistryAccess.DeleteValue`, `ShellChangeNotifier`), §9 `--associate`/`--unassociate`, §12 상수 2개, §14 테스트 표, §15.1 설치 작업 `mdassoc`(기본 꺼짐)과 제거 시 해제 (01 F-46). 리뷰 반영 — 되돌리기 실패를 원래 실패와 묶어 알림, 다시 등록 실패는 되돌리지 않음, 낡은 이전 기본값 지우기.
 - 2026-12-04: §17.6 접었다 다시 펼치면 다시 읽기(`MarkNeedsReloadOnExpand`), 탐색 패널 머리의 새로고침 버튼 (01 F-02·F-18).
 - 2026-12-04: §15.3 CI와 자동 배포 — PR·main 빌드·Core 테스트, main에서 새 버전이면 설치 파일·매뉴얼을 GitHub Release로 (사용자 결정).
+- 2026-12-05: §17.33 감시를 멈춘 채 옮기기·이름 바꾸기·지우기(`TryFileOperationUnwatched`, `SuspendWatchingInside`·`ResumeWatching`) — 리뷰 HIGH, 실제 디스크에서 재현.
+- 2026-12-05: §17.33 리뷰 MEDIUM 반영 — 큰 파일 작업을 STA 스레드에서(`RunFileWork`·`StaWorker`·작업 중 막기), 휴지통 보내기를 `ShellRecycleBin`(영구 삭제 경고), 잡아 둔 경로 따라가기. §17.31 정규식 시간 초과 알리기·모두 바꾸기 중단.

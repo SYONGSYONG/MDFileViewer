@@ -77,6 +77,30 @@ public static class AppConstants
     /// </summary>
     public const double ZoomStepTolerance = 0.001;
 
+    /// <summary>편집기 글꼴 크기 단계(DIP) (01 F-40). 크게·작게는 지금보다 크거나 작은 가장 가까운 단계로 간다.</summary>
+    public static readonly IReadOnlyList<double> EditorFontSizes = [10, 11, 12, 13, 14, 16, 18, 20, 24, 28, 32];
+
+    /// <summary>편집기 글꼴의 기본 크기 (03 §2.2). `Ctrl+0`이 이 크기로 되돌린다.</summary>
+    public const double DefaultEditorFontSize = 14;
+
+    /// <summary>
+    /// 편집기의 정규식·단어 단위 찾기 한 번에 주는 시간 (01 F-41). 되짚기가 폭발하는 식(`(a+)+$`)이 글자를 칠 때마다 편집기를 멈추지 않게 한다.
+    /// 넘으면 그때까지 찾은 곳만 보여 준다.
+    /// </summary>
+    public static readonly TimeSpan RegexSearchTimeout = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>다이어그램 코드 블록의 언어 이름 (01 F-25). 뷰어 스크립트가 이 이름의 블록을 그림으로 바꾼다.</summary>
+    public const string DiagramLanguageName = "mermaid";
+
+    /// <summary>
+    /// 서식 도구 모음의 "언어" 메뉴에 보이는 이름 (01 F-39). 뷰어가 색을 입히는 이름만 둔다(테스트가 확인한다) — 여기 없는 언어는 손으로 적는다.
+    /// </summary>
+    public static readonly IReadOnlyList<string> CodeLanguageChoices =
+    [
+        "bash", "c", "cpp", "csharp", "css", "diff", "go", "html", "java", "javascript", "json", "markdown",
+        DiagramLanguageName, "powershell", "python", "rust", "sql", "typescript", "xml", "yaml",
+    ];
+
     /// <summary>편집 미리보기를 다시 그리기 전에 입력이 멈추기를 기다리는 시간 (01 F-09).</summary>
     public static readonly TimeSpan PreviewDebounce = TimeSpan.FromMilliseconds(300);
 

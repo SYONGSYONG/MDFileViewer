@@ -1,12 +1,16 @@
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using MDFileViewer.Core;
 using MDFileViewer.Core.Models;
 using MDFileViewer.Core.ViewModels;
 using MDFileViewer.Services;
+
+// 창의 EditorFontSize 속성과 이름이 겹친다 — 여기서는 Core의 글꼴 크기 단계를 가리킨다
+using FontSizeSteps = MDFileViewer.Core.Services.EditorFontSize;
 
 namespace MDFileViewer.Views;
 
@@ -59,6 +63,13 @@ public partial class MainWindow
         set => Editor.WordWrap = value;
     }
 
+    /// <summary>편집기 글꼴 크기(DIP). 설정에 저장한다 (01 F-40). 뷰어의 줌과 따로다.</summary>
+    public double EditorFontSize
+    {
+        get => Editor.FontSize;
+        set => Editor.FontSize = FontSizeSteps.Normalize(value);
+    }
+
     /// <summary>편집기 구문 강조·선택색을 테마에 맞춘다 (03 §7).</summary>
     public void ApplyEditorTheme(EffectiveTheme theme)
     {
@@ -82,6 +93,49 @@ public partial class MainWindow
         InitializeSearchHighlight();
         Editor.TextArea.Caret.PositionChanged += (_, _) => UpdateCursorPosition();
         Editor.TextArea.TextView.ScrollOffsetChanged += (_, _) => SyncPreviewScroll();
+
+        // 편집기 위의 Ctrl+휠은 편집기 글꼴 크기다(01 F-40). 터널링에서 받아 편집기가 스크롤하지 않게 한다
+        Editor.PreviewMouseWheel += OnEditorPreviewMouseWheel;
+    }
+
+    private void OnEditorPreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (Keyboard.Modifiers != ModifierKeys.Control || e.Delta == 0)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        SetEditorFontSize(e.Delta > 0 ? FontSizeSteps.Larger(Editor.FontSize) : FontSizeSteps.Smaller(Editor.FontSize));
+    }
+
+    private void SetEditorFontSize(double size)
+    {
+        Editor.FontSize = size;
+        _viewModel?.ShowStatus(string.Format(UiText.EditorFontSizeFormat, size));
+    }
+
+    /// <returns>키를 처리했으면 <c>true</c>. 편집기에 포커스가 있을 때의 Ctrl+=·Ctrl+-·Ctrl+0 — 그 밖에서는 뷰어 줌이다(01 F-06).</returns>
+    private bool TryHandleFontSizeKey(Key key, ModifierKeys modifiers)
+    {
+        // `Ctrl++`는 자판에 따라 Shift가 함께 눌린다
+        var isControl = modifiers == ModifierKeys.Control;
+        var isControlShift = modifiers == (ModifierKeys.Control | ModifierKeys.Shift);
+        double? size = key switch
+        {
+            Key.OemPlus when isControl || isControlShift => FontSizeSteps.Larger(Editor.FontSize),
+            Key.Add when isControl => FontSizeSteps.Larger(Editor.FontSize),
+            Key.OemMinus or Key.Subtract when isControl => FontSizeSteps.Smaller(Editor.FontSize),
+            Key.D0 or Key.NumPad0 when isControl => AppConstants.DefaultEditorFontSize,
+            _ => null,
+        };
+        if (size is null)
+        {
+            return false;
+        }
+
+        SetEditorFontSize(size.Value);
+        return true;
     }
 
     private void OnDocumentPropertyChanged(object? sender, PropertyChangedEventArgs e)

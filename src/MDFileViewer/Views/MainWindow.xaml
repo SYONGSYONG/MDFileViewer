@@ -84,6 +84,11 @@
                     <Setter TargetName="Icon" Property="Visibility" Value="Collapsed" />
                     <Setter TargetName="Label" Property="Foreground" Value="{DynamicResource Text.Secondary}" />
                 </DataTrigger>
+                <!-- 잘라내 둔 항목은 붙여 넣을 때까지 흐리게 (01 F-44, 03 §2.1) -->
+                <DataTrigger Binding="{Binding IsCut}" Value="True">
+                    <Setter TargetName="Icon" Property="Opacity" Value="0.45" />
+                    <Setter TargetName="Label" Property="Opacity" Value="0.45" />
+                </DataTrigger>
             </HierarchicalDataTemplate.Triggers>
         </HierarchicalDataTemplate>
 
@@ -572,12 +577,14 @@
                     </DockPanel>
                 </Border>
 
-                <!-- 탭 줄 (01 F-17, 03 §2.1). 탭이 없으면 접는다. 넘치면 휠로 가로 스크롤 -->
+                <!-- 탭 줄 (01 F-17, 03 §2.1). 탭이 없으면 접는다. 넘치면 휠로 가로 스크롤. 탭을 끌면 순서가 바뀐다 (01 F-45) -->
                 <Border Grid.Row="0" BorderBrush="{DynamicResource Border.Subtle}" BorderThickness="0,0,0,1"
                         Visibility="{Binding Tabs.HasTabs, Converter={StaticResource BoolToVisibility}}">
                     <ScrollViewer x:Name="TabScroller" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
                                   PreviewMouseWheel="OnTabStripMouseWheel">
                         <ItemsControl x:Name="TabStrip" ItemsSource="{Binding Tabs.Tabs}" ItemTemplate="{StaticResource DocumentTabTemplate}"
+                                      PreviewMouseMove="OnTabStripPreviewMouseMove" PreviewMouseLeftButtonUp="OnTabStripPreviewMouseLeftButtonUp"
+                                      LostMouseCapture="OnTabStripLostMouseCapture"
                                       AutomationProperties.Name="{x:Static core:UiText.TabStripName}" AutomationProperties.AutomationId="TabStrip">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
@@ -641,6 +648,15 @@
                                     ToolTip="{x:Static core:UiText.CodeToolTip}" AutomationProperties.Name="{x:Static core:UiText.CodeToolTip}"
                                     AutomationProperties.AutomationId="FormatCodeButton">
                                 <TextBlock Text="&lt;&gt;" FontSize="13" FontFamily="Cascadia Mono, Consolas" />
+                            </Button>
+                            <Button x:Name="CodeLanguageButton" Style="{StaticResource ToolbarTextButton}" Height="28" Padding="6,0" Focusable="False"
+                                    Click="OnCodeLanguageButtonClick"
+                                    ToolTip="{x:Static core:UiText.CodeBlockToolTip}" AutomationProperties.Name="{x:Static core:UiText.CodeBlockToolTip}"
+                                    AutomationProperties.AutomationId="CodeLanguageButton">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{x:Static core:UiText.CodeBlockButtonText}" FontSize="13" VerticalAlignment="Center" />
+                                    <TextBlock Style="{StaticResource IconText}" FontSize="9" Margin="4,1,0,0" Text="{x:Static themes:IconGlyphs.ChevronDown}" />
+                                </StackPanel>
                             </Button>
                             <Button Style="{StaticResource ToolbarTextButton}" Height="28" Padding="6,0" Focusable="False"
                                     Tag="{x:Static models:MarkdownFormat.Link}" Click="OnFormatButtonClick"
@@ -716,9 +732,20 @@
                                         Content="{x:Static core:UiText.ReplaceAllButton}" FontSize="13"
                                         AutomationProperties.AutomationId="ReplaceAllButton" />
                                 <ToggleButton x:Name="MatchCaseToggle" Style="{StaticResource ToolbarToggle}" Margin="4,0,0,0" Content="Aa" FontSize="13"
-                                              Checked="OnMatchCaseChanged" Unchecked="OnMatchCaseChanged"
+                                              Checked="OnEditorFindOptionChanged" Unchecked="OnEditorFindOptionChanged"
                                               ToolTip="{x:Static core:UiText.MatchCaseToolTip}" AutomationProperties.Name="{x:Static core:UiText.MatchCaseToolTip}"
                                               AutomationProperties.AutomationId="MatchCaseToggle" />
+                                <ToggleButton x:Name="WholeWordToggle" Style="{StaticResource ToolbarToggle}" Margin="4,0,0,0" FontSize="13"
+                                              Checked="OnEditorFindOptionChanged" Unchecked="OnEditorFindOptionChanged"
+                                              ToolTip="{x:Static core:UiText.WholeWordToolTip}" AutomationProperties.Name="{x:Static core:UiText.WholeWordToolTip}"
+                                              AutomationProperties.AutomationId="WholeWordToggle">
+                                    <TextBlock Text="ab" TextDecorations="Underline" />
+                                </ToggleButton>
+                                <ToggleButton x:Name="RegexToggle" Style="{StaticResource ToolbarToggle}" Margin="4,0,0,0" Content=".*" FontSize="13"
+                                              FontFamily="Cascadia Mono, Consolas"
+                                              Checked="OnEditorFindOptionChanged" Unchecked="OnEditorFindOptionChanged"
+                                              ToolTip="{x:Static core:UiText.RegexToolTip}" AutomationProperties.Name="{x:Static core:UiText.RegexToolTip}"
+                                              AutomationProperties.AutomationId="RegexToggle" />
                                 <Button Style="{StaticResource ToolbarButton}" Width="28" Height="28" Margin="4,0,0,0" Click="OnReplaceBarCloseClick"
                                         ToolTip="{x:Static core:UiText.FindCloseToolTip}" AutomationProperties.Name="{x:Static core:UiText.FindCloseToolTip}"
                                         AutomationProperties.AutomationId="ReplaceBarCloseButton">

@@ -259,6 +259,10 @@ public partial class App : Application
         var services = new MainServices(dialogs, shell, _logger, timeProvider)
         {
             Watcher = watcher,
+
+            // 큰 폴더의 복사·옮기기·휴지통 보내기는 Windows 진행 창(취소 가능)을 띄우고 화면 스레드 밖에서 한다(02 §17.33)
+            Files = new FileOperations(showShellProgress: true),
+            RunFileWork = StaWorker.RunAsync,
             RecentDocuments = new RecentList(_settings.Recent.Documents, AppConstants.RecentDocumentsCapacity),
             RecentFolders = new RecentList(_settings.Recent.Folders, AppConstants.RecentFoldersCapacity),
         };
@@ -303,6 +307,7 @@ public partial class App : Application
         window.EditorSplitRatio = _settings.Layout.EditorSplitRatio;
         window.ShowLineNumbers = _settings.Editor.ShowLineNumbers;
         window.WordWrap = _settings.Editor.WordWrap;
+        window.EditorFontSize = _settings.Editor.FontSize;
     }
 
     // 최대화한 창은 되돌렸을 때의 위치(RestoreBounds)를 저장한다
@@ -330,7 +335,7 @@ public partial class App : Application
             },
             Theme = viewModel.Theme?.Mode ?? _settings.Theme,
             LastFolder = viewModel.CurrentFolderPath,
-            Editor = new EditorSettings { ShowLineNumbers = window.ShowLineNumbers, WordWrap = window.WordWrap },
+            Editor = new EditorSettings { ShowLineNumbers = window.ShowLineNumbers, WordWrap = window.WordWrap, FontSize = window.EditorFontSize },
             Favorites = viewModel.Tree.FavoriteFolders.Paths,
             Tabs = viewModel.Tabs.Snapshot(),
 

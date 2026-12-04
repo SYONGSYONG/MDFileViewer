@@ -90,10 +90,17 @@ public static class UiText
     public const string BoldToolTip = "굵게 (Ctrl+B)";
     public const string ItalicToolTip = "기울임 (Ctrl+I)";
     public const string StrikethroughToolTip = "취소선 (Ctrl+Shift+X)";
-    public const string CodeToolTip = "코드 (Ctrl+`)";
+    public const string CodeToolTip = "인라인 코드 (Ctrl+`)";
+    public const string CodeNeedsOneLine = "인라인 코드는 한 줄 안에서만 씁니다. 여러 줄은 [코드 블록] 버튼으로 감싸세요.";
     public const string LinkToolTip = "링크 (Ctrl+K)";
     public const string BulletListToolTip = "글머리 목록 (Ctrl+Shift+8)";
-    public const string NumberedListToolTip = "번호 목록 (Ctrl+Shift+7)";
+    public const string NumberedListToolTip = "번호 목록 (Ctrl+Shift+7) · 번호 다시 매기기 (Ctrl+Alt+7)";
+    public const string RenumberNothing = "다시 매길 번호가 없습니다. 번호 목록의 항목 줄에 커서를 두세요.";
+    public const string CodeBlockButtonText = "코드 블록";
+    public const string CodeBlockToolTip = "코드 블록 넣기 — 블록 안에서는 언어 바꾸기·풀기";
+    public const string CodeLanguageNone = "언어 없음";
+    public const string CodeBlockRemove = "코드 블록 풀기";
+    public const string EditorFontSizeFormat = "편집기 글꼴 크기 {0}";
     public const string TaskListToolTip = "작업 목록 (Ctrl+Shift+9)";
     public const string QuoteToolTip = "인용 (Ctrl+Shift+.)";
     public const string TableToolTip = "표 넣기 (Ctrl+Shift+T)";
@@ -108,6 +115,11 @@ public static class UiText
     public const string ReplaceOneToolTip = "선택한 곳을 바꾸고 다음으로 (바꿀 말에서 Enter)";
     public const string ReplaceAllButton = "모두 바꾸기";
     public const string MatchCaseToolTip = "대소문자 구분";
+    public const string WholeWordToolTip = "단어 단위로 찾기";
+    public const string RegexToolTip = "정규식으로 찾기 — 바꿀 말에 $1을 쓸 수 있다";
+    public const string RegexInvalid = "정규식 오류";
+    public const string RegexTimedOut = "정규식 시간 초과";
+    public const string ReplaceAllTimedOut = "정규식이 너무 오래 걸려 아무것도 바꾸지 않았습니다. 식을 더 좁혀 주세요.";
     public const string EditorFindCountFormat = "{0}개";
     public const string ReplacedAllFormat = "{0}곳을 바꿨습니다.";
     public const string ImageInsertedFormat = "그림을 넣었습니다: {0}";
@@ -141,6 +153,40 @@ public static class UiText
     public const string DocumentRecycledFormat = "휴지통으로 보냈습니다: {0}";
     public const string DocumentDeletedFormat = "삭제했습니다: {0}";
     public const string FileOperationFailedTitle = "작업하지 못함";
+    public const string FileOperationRunning = "파일 작업 중…";
+    public const string FileOperationRunningTitle = "파일 작업 중";
+    public const string FileOperationBusy = "하던 파일 작업이 끝난 뒤에 다시 해 주세요.";
+    public const string FileOperationCancelled = "파일 작업을 취소했습니다.";
+    public const string CloseWhileFileOperationMessage = "복사·옮기기·삭제가 끝난 뒤에 닫아 주세요. 도중에 닫으면 일부만 처리된 채 남을 수 있습니다.";
+
+    // 폴더 관리, 옮기기·복사 (01 F-43·F-44)
+    public const string NewFolderMenu = "새 폴더…";
+    public const string NewFolderTitle = "새 폴더";
+    public const string NewFolderDefaultName = "새 폴더";
+    public const string FolderNameLabel = "폴더 이름";
+    public const string FolderNameEndsWithDot = "폴더 이름은 점으로 끝날 수 없습니다.";
+    public const string FolderCreatedFormat = "폴더를 만들었습니다: {0}";
+    public const string CreateFolderFailedMessage = "폴더를 만들지 못했습니다. 그 위치에 쓸 권한이 있는지 확인하세요.";
+    public const string FolderUnsavedMessage = "이 폴더 안에 저장하지 않은 변경이 있는 문서가 있습니다. 먼저 저장한 뒤 이름을 바꾸세요.";
+    public const string DeleteFolderTitle = "폴더 삭제";
+    public const string RecycleFolderConfirmFormat = "폴더 '{0}'과(와) 그 안의 모든 것을 휴지통으로 보낼까요?\n트리에 보이지 않는 파일도 함께 갑니다.";
+    public const string DeleteFolderPermanentlyConfirmFormat =
+        "폴더 '{0}'과(와) 그 안의 모든 것을 완전히 삭제할까요?\n트리에 보이지 않는 파일도 함께 사라지고, 이 위치에는 휴지통이 없어 되살릴 수 없습니다.";
+    public const string CutMenu = "잘라내기";
+    public const string CopyMenu = "복사";
+    public const string PasteMenu = "붙여넣기";
+    public const string PasteTitle = "붙여넣기";
+    public const string ClipboardCutFormat = "잘라냈습니다: {0} — 옮길 폴더에서 붙여 넣으세요";
+    public const string ClipboardCopiedFormat = "복사해 두었습니다: {0} — 붙일 폴더에서 붙여 넣으세요";
+    public const string CopyNameSuffix = " - 복사본";
+    public const string MovedFormat = "옮겼습니다: {0}";
+    public const string CopiedFormat = "복사했습니다: {0}";
+    public const string PasteSameFolder = "이미 그 폴더에 있습니다.";
+    public const string PasteIntoItself = "폴더를 자기 자신이나 그 안의 폴더로 옮기거나 복사할 수 없습니다.";
+    public const string PasteSourceGone = "잘라내거나 복사해 둔 항목이 더 이상 없습니다.";
+    public const string MoveUnsavedMessage = "저장하지 않은 변경이 있는 문서가 있습니다. 먼저 저장한 뒤 옮기세요.";
+    public const string MoveFailedMessage = "옮기지 못했습니다. 다른 프로그램이 쓰고 있거나 권한이 없을 수 있습니다.";
+    public const string CopyFailedMessage = "복사하지 못했습니다. 그 위치에 쓸 권한이 있는지, 같은 이름이 너무 많지 않은지 확인하세요.";
     public const string CreateFailedMessage = "문서를 만들지 못했습니다. 폴더에 쓸 권한이 있는지 확인하세요.";
     public const string RenameFailedMessage = "이름을 바꾸지 못했습니다. 다른 프로그램이 파일을 쓰고 있거나 권한이 없을 수 있습니다.";
     public const string DeleteFailedMessage = "삭제하지 못했습니다. 다른 프로그램이 파일을 쓰고 있거나 권한이 없을 수 있습니다.";
@@ -250,6 +296,8 @@ public static class UiText
     public const string OpenForEdit = "편집 모드로 열기";
     public const string CloseOtherTabs = "다른 탭 모두 닫기";
     public const string PinTab = "탭 고정";
+    public const string MoveTabLeft = "왼쪽으로 이동";
+    public const string MoveTabRight = "오른쪽으로 이동";
 
     // 도움말·정보·탐색기 메뉴 (01 F-12·F-13, 03 §2.4·§3·§10.2)
     public const string HelpWindowTitle = "Markdown 문법 도움말";

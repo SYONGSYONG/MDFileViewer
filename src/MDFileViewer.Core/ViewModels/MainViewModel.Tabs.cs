@@ -42,6 +42,12 @@ public sealed partial class MainViewModel
     /// <summary>탭 더블클릭·탭 우클릭 "탭 고정".</summary>
     public RelayCommand<DocumentTabViewModel> PinTabCommand { get; private set; } = null!;
 
+    /// <summary>탭 "왼쪽으로 이동" (01 F-45) — 끌지 않고 순서를 바꾸는 길.</summary>
+    public RelayCommand<DocumentTabViewModel> MoveTabLeftCommand { get; private set; } = null!;
+
+    /// <summary>탭 "오른쪽으로 이동" (01 F-45).</summary>
+    public RelayCommand<DocumentTabViewModel> MoveTabRightCommand { get; private set; } = null!;
+
     /// <summary>`Ctrl+W`.</summary>
     public AsyncRelayCommand CloseActiveTabCommand { get; private set; } = null!;
 
@@ -65,6 +71,13 @@ public sealed partial class MainViewModel
     /// </summary>
     public async Task<bool> ConfirmCloseAllAsync()
     {
+        // 옮기기·복사·삭제 도중에 닫으면 일부만 처리된 채 남는다 — 끝날 때까지 닫지 않는다(02 §17.33)
+        if (IsFileOperationRunning)
+        {
+            _dialogs.ShowInfo(UiText.FileOperationRunningTitle, UiText.CloseWhileFileOperationMessage);
+            return false;
+        }
+
         foreach (var tab in Tabs.Tabs.Where(tab => tab.IsDirty).ToList())
         {
             if (!await Document.ResolveUnsavedChangesAsync(tab))
@@ -138,6 +151,8 @@ public sealed partial class MainViewModel
         CloseTabCommand = new RelayCommand<DocumentTabViewModel>(tab => Track(CloseTabAsync(tab)));
         CloseOtherTabsCommand = new RelayCommand<DocumentTabViewModel>(tab => Track(CloseOtherTabsAsync(tab)));
         PinTabCommand = new RelayCommand<DocumentTabViewModel>(Tabs.Pin);
+        MoveTabLeftCommand = new RelayCommand<DocumentTabViewModel>(tab => Tabs.MoveBy(tab, -1), tab => Tabs.CanMove(tab, -1));
+        MoveTabRightCommand = new RelayCommand<DocumentTabViewModel>(tab => Tabs.MoveBy(tab, 1), tab => Tabs.CanMove(tab, 1));
         CloseActiveTabCommand = new AsyncRelayCommand(_ => CloseActiveTabAsync(), OnCommandFailed);
         NextTabCommand = new RelayCommand(() => GoToTab(1));
         PreviousTabCommand = new RelayCommand(() => GoToTab(-1));

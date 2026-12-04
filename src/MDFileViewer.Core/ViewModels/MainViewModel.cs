@@ -42,6 +42,7 @@ public sealed partial class MainViewModel : ObservableObject
         _viewer = viewer;
         _readStylesheet = services.ReadStylesheet;
         _files = services.Files;
+        _runFileWork = services.RunFileWork;
         _uiContext = SynchronizationContext.Current;
 
         OpenFolderCommand = new AsyncRelayCommand(_ => OpenFolderAsync(), OnCommandFailed);
@@ -52,6 +53,8 @@ public sealed partial class MainViewModel : ObservableObject
         InitializeDropCommand();
         InitializeExportCommands();
         InitializeFileCommands();
+        InitializeFolderCommands();
+        InitializeTransferCommands();
         InitializeHistoryCommands();
         InitializeRecent(services);
         InitializeQuickOpen(services);

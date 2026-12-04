@@ -56,7 +56,19 @@ public static partial class ListContinuation
         }
 
         var inserted = newLine + marker.Next;
-        return new TextEdit(caretOffset, Length: 0, inserted, caretOffset + inserted.Length, SelectionLength: 0);
+        var caret = caretOffset + inserted.Length;
+        if (marker.IsNumbered)
+        {
+            // 새 항목 아래의 번호를 이어 매긴다(01 F-42). 위쪽은 사용자가 적은 대로 둔다
+            var continued = text.Insert(caretOffset, inserted);
+            var renumbered = ListRenumbering.RenumberBelow(continued, caret);
+            if (!ReferenceEquals(renumbered, continued))
+            {
+                return TextEdit.FromChange(text, renumbered, caret);
+            }
+        }
+
+        return new TextEdit(caretOffset, Length: 0, inserted, caret, SelectionLength: 0);
     }
 
     private static Marker? ReadMarker(string line)
@@ -80,7 +92,7 @@ public static partial class ListContinuation
 
             var next = numbered.Groups[IndentGroup].Value + (number + 1).ToString(CultureInfo.InvariantCulture)
                 + numbered.Groups[DelimiterGroup].Value + numbered.Groups[GapGroup].Value;
-            return new Marker(numbered.Length, next);
+            return new Marker(numbered.Length, next, IsNumbered: true);
         }
 
         return QuoteLine().Match(line) is { Success: true } quote ? new Marker(quote.Length, quote.Value) : null;
@@ -99,5 +111,6 @@ public static partial class ListContinuation
 
     /// <param name="Length">줄 처음부터 기호 끝까지의 길이(들여쓰기 포함).</param>
     /// <param name="Next">다음 줄에 넣을 들여쓰기와 기호.</param>
-    private sealed record Marker(int Length, string Next);
+    /// <param name="IsNumbered">번호 목록인가 — 새 항목을 넣은 뒤 아래 번호를 다시 매긴다.</param>
+    private sealed record Marker(int Length, string Next, bool IsNumbered = false);
 }

@@ -1,7 +1,7 @@
 namespace MDFileViewer.Core.Services;
 
 /// <summary>
-/// 새 문서·이름 바꾸기에서 사용자가 적은 이름을 다듬고 검사한다 (01 F-27, 02 §17.18). 파일 시스템에 묻지 않는다 —
+/// 새 문서·새 폴더·이름 바꾸기에서 사용자가 적은 이름을 다듬고 검사한다 (01 F-27·F-43, 02 §17.18·§17.33). 파일 시스템에 묻지 않는다 —
 /// 같은 이름이 이미 있는지는 호출자가 본다.
 /// </summary>
 public static class FileNameRules
@@ -63,5 +63,26 @@ public static class FileNameRules
 
         error = null;
         return name;
+    }
+
+    /// <summary>
+    /// 폴더 이름 — 앞뒤 공백을 뗀 이름을 돌려준다. 확장자를 붙이지 않는다. 쓸 수 없는 이름이면 <c>null</c>이고 <paramref name="error"/>에 이유가 담긴다.
+    /// </summary>
+    public static string? TryNormalizeFolder(string? input, out string? error)
+    {
+        var name = input?.Trim() ?? string.Empty;
+        var dot = name.IndexOf(ExtensionSeparator);
+        error = name switch
+        {
+            { Length: 0 } => UiText.FileNameEmpty,
+            _ when name.IndexOfAny(InvalidCharacters) >= 0 => UiText.FileNameInvalidCharacters,
+
+            // Windows는 끝의 점을 조용히 떼어 낸다 — 받으면 적은 것과 다른 이름의 폴더가 생긴다
+            [.., ExtensionSeparator] => UiText.FolderNameEndsWithDot,
+            _ when DeviceNames.Contains((dot < 0 ? name : name[..dot]).TrimEnd()) => UiText.FileNameReserved,
+            { Length: > AppConstants.MaxFileNameLength } => UiText.FileNameTooLong,
+            _ => null,
+        };
+        return error is null ? name : null;
     }
 }

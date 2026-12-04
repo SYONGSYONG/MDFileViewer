@@ -1,12 +1,17 @@
 using MDFileViewer.Core.Abstractions;
+using MDFileViewer.Core.Services;
 
 namespace MDFileViewer.Core.Tests.Fakes;
 
 /// <summary>
-/// 파일 관리 가짜. 만들기·이름 바꾸기·삭제를 가짜 트리와 가짜 코덱에 그대로 반영해, 그 뒤의 트리 다시 읽기와 문서 열기가 실제처럼 보이게 한다.
+/// 파일 관리 가짜. 만들기·이름 바꾸기(옮기기)·복사·삭제를 가짜 트리와 가짜 코덱에 그대로 반영해, 그 뒤의 트리 다시 읽기와 문서 열기가 실제처럼 보이게 한다.
+/// 폴더는 가짜 트리에 등록된 것을 본다.
 /// </summary>
 internal sealed class FakeFileOperations(FakeFolderTreeService tree, FakeTextFileCodec codec) : IFileOperations
 {
+    private const string MovedText = "# 옮겨 온 내용";
+    private const string CopiedText = "# 복사한 내용";
+
     // 폴더별 파일 이름(트리에 보이는 순서). 대소문자를 가리지 않는 것은 Windows 파일 시스템과 같다
     private readonly Dictionary<string, List<string>> _folders = new(StringComparer.OrdinalIgnoreCase);
 
@@ -15,13 +20,20 @@ internal sealed class FakeFileOperations(FakeFolderTreeService tree, FakeTextFil
     /// <summary>다음 작업에서 낼 예외(한 번).</summary>
     public Exception? NextFailure { get; set; }
 
+    /// <summary>이름 바꾸기·옮기기·지우기 직전에 대상 경로로 불린다 — 실제 파일 시스템의 거부(열린 핸들 등)를 흉내 낼 때 쓴다.</summary>
+    public Action<string>? BeforeChange { get; set; }
+
     public List<string> Created { get; } = [];
+
+    public List<string> CreatedFolders { get; } = [];
 
     public List<(string Path, string NewPath)> Renamed { get; } = [];
 
     public List<(string Path, bool ToRecycleBin)> Deleted { get; } = [];
 
     public List<(string Source, string Target)> Copied { get; } = [];
+
+    public List<(string Source, string Target)> CopiedFolders { get; } = [];
 
     public List<(string Path, byte[] Bytes)> Written { get; } = [];
 
@@ -51,7 +63,32 @@ internal sealed class FakeFileOperations(FakeFolderTreeService tree, FakeTextFil
         }
 
         Copied.Add((sourcePath, targetPath));
-        AddBinaryFile(targetPath);
+        if (MarkdownPath.HasMarkdownExtension(targetPath))
+        {
+            AddFile(targetPath, CopiedText);
+        }
+        else
+        {
+            AddBinaryFile(targetPath);
+        }
+    }
+
+    public void CopyFolder(string sourcePath, string targetPath)
+    {
+        ThrowIfAsked();
+        if (Exists(targetPath))
+        {
+            throw new IOException("이미 있는 폴더");
+        }
+
+        CopiedFolders.Add((sourcePath, targetPath));
+        tree.CopySubtree(sourcePath, targetPath);
+        foreach (var folder in FoldersUnder(sourcePath))
+        {
+            var copy = PathScope.Rebase(folder, sourcePath, targetPath);
+            _folders[copy] = [.. _folders[folder]];
+            SetMarkdownFiles(copy, CopiedText);
+        }
     }
 
     public void WriteFile(string path, byte[] bytes)
@@ -66,8 +103,9 @@ internal sealed class FakeFileOperations(FakeFolderTreeService tree, FakeTextFil
         AddBinaryFile(path);
     }
 
-    public bool Exists(string path) =>
-        _folders.TryGetValue(Path.GetDirectoryName(path)!, out var names) && names.Contains(Path.GetFileName(path), StringComparer.OrdinalIgnoreCase);
+    public bool Exists(string path) => HasFile(path) || IsFolder(path);
+
+    public bool IsFolder(string path) => tree.FolderExists(path);
 
     public void CreateEmptyFile(string path)
     {
@@ -81,9 +119,29 @@ internal sealed class FakeFileOperations(FakeFolderTreeService tree, FakeTextFil
         AddFile(path, string.Empty);
     }
 
+    public void CreateFolder(string path)
+    {
+        ThrowIfAsked();
+        if (Exists(path))
+        {
+            throw new IOException("이미 있는 이름");
+        }
+
+        CreatedFolders.Add(path);
+        tree.AddSubfolder(Path.GetDirectoryName(path)!, Path.GetFileName(path));
+    }
+
     public void Rename(string path, string newPath)
     {
         ThrowIfAsked();
+        BeforeChange?.Invoke(path);
+        var isSame = string.Equals(path, newPath, StringComparison.OrdinalIgnoreCase);
+        if (IsFolder(path))
+        {
+            RenameFolder(path, newPath, isSame);
+            return;
+        }
+
         var names = Names(path);
         var index = names.FindIndex(name => string.Equals(name, Path.GetFileName(path), StringComparison.OrdinalIgnoreCase));
         if (index < 0)
@@ -91,11 +149,26 @@ internal sealed class FakeFileOperations(FakeFolderTreeService tree, FakeTextFil
             throw new FileNotFoundException("없는 파일", path);
         }
 
+        if (!isSame && Exists(newPath))
+        {
+            throw new IOException("이미 있는 파일");
+        }
+
         Renamed.Add((path, newPath));
-        names[index] = Path.GetFileName(newPath);
+        if (ReferenceEquals(names, Names(newPath)))
+        {
+            names[index] = Path.GetFileName(newPath);
+        }
+        else
+        {
+            names.RemoveAt(index);
+            Names(newPath).Add(Path.GetFileName(newPath));
+        }
+
         codec.Delete(path);
-        codec.SetFile(newPath, "# 옮겨 온 내용");
+        codec.SetFile(newPath, MovedText);
         Publish(path);
+        Publish(newPath);
     }
 
     public bool UsesRecycleBin(string path) => HasRecycleBin;
@@ -103,11 +176,70 @@ internal sealed class FakeFileOperations(FakeFolderTreeService tree, FakeTextFil
     public void Delete(string path, bool toRecycleBin)
     {
         ThrowIfAsked();
+        BeforeChange?.Invoke(path);
         Deleted.Add((path, toRecycleBin));
+        if (IsFolder(path))
+        {
+            foreach (var folder in FoldersUnder(path))
+            {
+                DeleteMarkdownFiles(folder);
+                _folders.Remove(folder);
+            }
+
+            tree.RemoveSubtree(path);
+            return;
+        }
+
         Names(path).RemoveAll(name => string.Equals(name, Path.GetFileName(path), StringComparison.OrdinalIgnoreCase));
         codec.Delete(path);
         Publish(path);
     }
+
+    private void RenameFolder(string path, string newPath, bool isSame)
+    {
+        if (!isSame && Exists(newPath))
+        {
+            throw new IOException("이미 있는 이름");
+        }
+
+        Renamed.Add((path, newPath));
+        var moved = FoldersUnder(path).Select(folder => (Old: folder, Names: _folders[folder])).ToList();
+        foreach (var (old, _) in moved)
+        {
+            DeleteMarkdownFiles(old);
+            _folders.Remove(old);
+        }
+
+        tree.MoveSubtree(path, newPath);
+        foreach (var (old, names) in moved)
+        {
+            var folder = PathScope.Rebase(old, path, newPath);
+            _folders[folder] = names;
+            SetMarkdownFiles(folder, MovedText);
+        }
+    }
+
+    private List<string> FoldersUnder(string path) => [.. _folders.Keys.Where(folder => PathScope.IsInside(folder, path))];
+
+    private void SetMarkdownFiles(string folder, string text)
+    {
+        foreach (var name in _folders[folder].Where(name => MarkdownPath.HasMarkdownExtension(name)))
+        {
+            codec.SetFile(Path.Combine(folder, name), text);
+        }
+    }
+
+    private void DeleteMarkdownFiles(string folder)
+    {
+        foreach (var name in _folders[folder])
+        {
+            codec.Delete(Path.Combine(folder, name));
+        }
+    }
+
+    private bool HasFile(string path) =>
+        Path.GetDirectoryName(path) is { } folder && _folders.TryGetValue(folder, out var names)
+        && names.Contains(Path.GetFileName(path), StringComparer.OrdinalIgnoreCase);
 
     private List<string> Names(string path)
     {
@@ -121,7 +253,9 @@ internal sealed class FakeFileOperations(FakeFolderTreeService tree, FakeTextFil
         return names;
     }
 
-    private void Publish(string path) => tree.SetFiles(Path.GetDirectoryName(path)!, [.. Names(path)]);
+    // 트리에는 md 파일만 보인다
+    private void Publish(string path) =>
+        tree.SetFiles(Path.GetDirectoryName(path)!, [.. Names(path).Where(name => MarkdownPath.HasMarkdownExtension(name))]);
 
     private void ThrowIfAsked()
     {

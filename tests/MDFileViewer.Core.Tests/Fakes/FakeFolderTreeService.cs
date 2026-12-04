@@ -1,5 +1,6 @@
 using MDFileViewer.Core.Abstractions;
 using MDFileViewer.Core.Models;
+using MDFileViewer.Core.Services;
 
 namespace MDFileViewer.Core.Tests.Fakes;
 
@@ -37,6 +38,65 @@ internal sealed class FakeFolderTreeService : IFolderTreeService
     }
 
     public void SetFailure(string path, FolderAccess access) => _failures[path] = access;
+
+    /// <summary>등록한 폴더 아래에 빈 하위 폴더를 더한다(이미 있으면 그대로).</summary>
+    public void AddSubfolder(string parent, string name)
+    {
+        _subfolders.TryAdd(parent, []);
+        _files.TryAdd(parent, []);
+        if (!_subfolders[parent].Contains(name, StringComparer.OrdinalIgnoreCase))
+        {
+            _subfolders[parent].Add(name);
+        }
+
+        var path = Path.Combine(parent, name);
+        _subfolders.TryAdd(path, []);
+        _files.TryAdd(path, []);
+    }
+
+    /// <summary>폴더와 그 아래 등록된 것을 모두 없앤다.</summary>
+    public void RemoveSubtree(string path)
+    {
+        foreach (var folder in Under(path))
+        {
+            _subfolders.Remove(folder);
+            _files.Remove(folder);
+        }
+
+        if (Path.GetDirectoryName(path) is { } parent && _subfolders.TryGetValue(parent, out var names))
+        {
+            names.RemoveAll(name => string.Equals(name, Path.GetFileName(path), StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    /// <summary>폴더와 그 아래 등록된 것을 새 경로로 옮긴다(이름 바꾸기 포함).</summary>
+    public void MoveSubtree(string path, string newPath)
+    {
+        var moved = Under(path).Select(folder => (Folder: folder, Subfolders: _subfolders[folder], Files: _files[folder])).ToList();
+        RemoveSubtree(path);
+        AddSubfolder(Path.GetDirectoryName(newPath)!, Path.GetFileName(newPath));
+        foreach (var (folder, subfolders, files) in moved)
+        {
+            var target = PathScope.Rebase(folder, path, newPath);
+            _subfolders[target] = subfolders;
+            _files[target] = files;
+        }
+    }
+
+    /// <summary>폴더와 그 아래 등록된 것을 새 경로에 복사한다.</summary>
+    public void CopySubtree(string path, string newPath)
+    {
+        var copied = Under(path).Select(folder => (Folder: folder, Subfolders: _subfolders[folder].ToList(), Files: _files[folder].ToList())).ToList();
+        AddSubfolder(Path.GetDirectoryName(newPath)!, Path.GetFileName(newPath));
+        foreach (var (folder, subfolders, files) in copied)
+        {
+            var target = PathScope.Rebase(folder, path, newPath);
+            _subfolders[target] = subfolders;
+            _files[target] = files;
+        }
+    }
+
+    private List<string> Under(string path) => [.. _subfolders.Keys.Where(folder => PathScope.IsInside(folder, path))];
 
     /// <summary>이 폴더의 다음 자식 읽기를 테스트가 끝내 줄 때까지 붙잡는다.</summary>
     public HeldCall<FolderListing> HoldListing(string path) => Hold(_heldListings, path);
