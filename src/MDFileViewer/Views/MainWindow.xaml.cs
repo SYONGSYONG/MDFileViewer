@@ -224,8 +224,22 @@ public partial class MainWindow : Window
             return;
         }
 
+        var revealLeftEdge = !IsFocusedItem(node);
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
-            TreeViewNavigator.BringIntoView(FolderTree, tree, node, revealLeftEdge: !IsFocusedItem(node))));
+        {
+            TreeViewNavigator.BringIntoView(FolderTree, tree, node, revealLeftEdge);
+
+            // 가상화 패널은 화면 밖 행의 높이를 짐작으로 세다가, 행을 만든 뒤 늦게 다시 재며 스크롤 위치를 옮길 수 있다 — 형제 1,400개 폴더에서
+            // 전체 높이가 2,340에서 50,474로 바뀌며 맨 아래로 밀려 고른 행이 화면 밖에 남았다(2026-12-05 E2E 간헐 실패, 05 11-8).
+            // 그 재측정이 끝난 뒤(앱이 한가해질 때) 한 번 더 맞춘다. 이미 보이면 스크롤하지 않는다.
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                if (ReferenceEquals(tree.SelectedNode, node))
+                {
+                    TreeViewNavigator.BringIntoView(FolderTree, tree, node, revealLeftEdge);
+                }
+            }));
+        }));
     }
 
     private static bool IsFocusedItem(TreeNodeViewModel node) =>

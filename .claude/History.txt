@@ -462,3 +462,9 @@ A: 12-1 찾기 — WebViewHost.Find.cs(표시 중 다시 찾기 예외를 삼킴
 Q: E2E 전체 테스트 시작해
 A: 1회차 69/71 — 새 테스트 2개 결함(툴바 색을 포커스 테두리에서 읽음, 도움말 목차 항목 글자를 문서 제목으로 잡음) 고쳐 통과(ZoomAndThemeTests.cs·EditingAndTabsTests.cs).
    2회차 70/71 — CrowdedFolderTests 간헐 실패(단독 3회 중 1회). .claude/05-tasks.md: 11-3·12-1·12-2·12-4 ✅, 11-8(간헐 실패 조사) 추가.
+
+[2026-12-05 20:20]
+Q: 11-8 간헐 실패 원인 조사 (화면 잠금은 사용자가 풀고, 테스트 동안만 잠들지 않게)
+A: 임시 진단 로그로 원인 확인 — 형제 1,400개 폴더에서 트리가 고른 행을 맞춘 직후 VirtualizingStackPanel.InitializeViewport가 늦게 다시 재며 스크롤을 맨 아래로 옮김.
+   수정: src/MDFileViewer/Views/MainWindow.xaml.cs — 선택을 맞춘 뒤 ApplicationIdle에서 한 번 더 맞춤. CrowdedFolderTests 8번 통과, E2E 전체 70/71(SingleInstance 1개 간헐, 단독 3번 통과).
+   문서: 02 §7.1, 05 11-8 ✅. 진단 코드는 지움.
