@@ -20,6 +20,12 @@ public sealed class ZoomAndThemeTests : IDisposable
     // 뷰어 컨트롤(WebView2 래퍼)은 UIA에 AutomationId로 나오지 않아(2026-11-21) 문서 안 요소를 기준으로 잡는다.
     private const double DocumentMarginProbeDips = 20;
 
+    // 편집기 아래 끝에서 이만큼 위(DIP) — 가로 스크롤바(짧은 문서에는 없다)보다 위이고 글자 줄(7줄)보다 아래다
+    private const double EditorBottomProbeDips = 24;
+
+    // 도움말(Resources/help.md)의 첫 제목
+    private const string HelpDocumentTitle = "Markdown 문법 도움말";
+
     // 스크롤바 막대의 옆 여백(3 DIP, Themes/Controls.xaml ScrollBarThumb Padding) 안쪽의 한 점
     private const double TrackEdgeInsetDips = 1;
 
@@ -154,6 +160,36 @@ public sealed class ZoomAndThemeTests : IDisposable
         WaitForTheme(session, SampleDocuments.ClobberHeading, isBright: true);
         SelectTheme(session, UiText.ThemeDark);
         WaitForTheme(session, SampleDocuments.ClobberHeading, isBright: false);
+    }
+
+    // 05 E2E 시나리오 6 — 테마가 앱 UI·문서뿐 아니라 편집기와 도움말 창에도 적용된다
+    [Fact]
+    public void ThemeMenu_AppliesToEditorAndHelpWindow()
+    {
+        // Arrange
+        using var session = AppSession.Launch(_samples.PathOf(SampleDocuments.OtherFileName));
+        session.FindByName(SampleDocuments.OtherHeading);
+        Assert.True(session.BringToForeground(), SafeInput.NotForegroundMessage);
+
+        foreach (var isBright in new[] { true, false })
+        {
+            // Act — 보기 모드에서 테마를 고르고, 편집 모드로 들어갔다 나온 뒤 도움말을 연다
+            SelectTheme(session, isBright ? UiText.ThemeLight : UiText.ThemeDark);
+            WaitForTheme(session, SampleDocuments.OtherHeading, isBright);
+            var editor = EditorActions.EnterEditMode(session);
+
+            // Assert — 편집기 바탕(문서가 짧아 아래쪽은 글자가 없다)과 도움말 문서 바탕이 같은 쪽이다
+            AppSession.WaitUntil(() => IsBright(EditorBackground(session, editor)) == isBright, $"테마(밝게={isBright})인데 편집기 바탕색이 다릅니다.");
+            EditorActions.Press(session, VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_E);
+            AppSession.WaitUntil(() => session.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId("Editor")) is not { IsOffscreen: false }, "보기 모드로 돌아오지 않았습니다.");
+            Assert.True(session.BringToForeground(), SafeInput.NotForegroundMessage);
+            Keyboard.Type(VirtualKeyShort.F1);
+            var help = session.WaitForModalWindow(UiText.HelpWindowTitle);
+            AppSession.WaitUntil(() => IsBright(HelpDocumentBackground(help, session.DpiScale)) == isBright, $"테마(밝게={isBright})인데 도움말 문서 바탕색이 다릅니다.");
+            help.Close();
+            AppSession.WaitUntil(() => session.OwnedWindows().Count == 0, "도움말 창이 닫히지 않았습니다.");
+            Assert.True(session.BringToForeground(), SafeInput.NotForegroundMessage);
+        }
     }
 
     // WPF 기본 스크롤바는 시스템 색을 써서 어둡게 테마에서도 트리 스크롤바가 흰색으로 남았다(2026-11-21 화면 확인, 05 6-4).
@@ -294,6 +330,29 @@ public sealed class ZoomAndThemeTests : IDisposable
         var heading = session.FindByName(documentHeading).BoundingRectangle;
         var point = new Point(heading.X - (int)(DocumentMarginProbeDips * session.DpiScale), heading.Y + (heading.Height / 2));
         SafeInput.EnsureCanSendAt(session, point);
+        using var image = Capture.Rectangle(new Rectangle(point, new Size(1, 1)));
+        return image.Bitmap.GetPixel(0, 0);
+    }
+
+    // 편집기 아래쪽 가운데. 짧은 문서라 글자 줄이 닿지 않는 바탕이다
+    private static Color EditorBackground(AppSession session, AutomationElement editor)
+    {
+        var bounds = editor.BoundingRectangle;
+        var point = new Point(bounds.X + (bounds.Width / 2), bounds.Bottom - (int)(EditorBottomProbeDips * session.DpiScale));
+        SafeInput.EnsureCanSendAt(session, point);
+        using var image = Capture.Rectangle(new Rectangle(point, new Size(1, 1)));
+        return image.Bitmap.GetPixel(0, 0);
+    }
+
+    // 도움말 문서 첫 제목 바로 왼쪽(본문 여백, DocumentBackground와 같은 방식). 도움말 창은 앱 창 위에 뜨는 모달 창이라 그 창을 맨 앞에 두고 찍는다
+    private static Color HelpDocumentBackground(Window help, double dpiScale)
+    {
+        help.SetForeground();
+        var heading = help.FindFirstDescendant(cf => cf.ByName(HelpDocumentTitle))
+            ?? throw new InvalidOperationException("도움말 문서 제목이 아직 없습니다.");
+        var bounds = heading.BoundingRectangle;
+        var point = new Point(bounds.X - (int)(DocumentMarginProbeDips * dpiScale), bounds.Y + (bounds.Height / 2));
+        Assert.True(help.BoundingRectangle.Contains(point), $"찍을 점 {point}이 도움말 창 밖입니다.");
         using var image = Capture.Rectangle(new Rectangle(point, new Size(1, 1)));
         return image.Bitmap.GetPixel(0, 0);
     }

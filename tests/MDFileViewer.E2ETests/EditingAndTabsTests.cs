@@ -13,6 +13,10 @@ public sealed class EditingAndTabsTests : IDisposable
     private const string TypedText = "E2E ";
     private const int HelpSectionCount = 17;
 
+    // 도움말(Resources/help.md)의 첫 절과 맨 끝 절 제목
+    private const string FirstHelpSection = "1. 제목";
+    private const string LastHelpSection = "앱 정보";
+
     // 릴리즈 노트는 1.0.0부터 적는다(01 F-24). 버전이 늘어도 맨 아래 1.0.0의 첫 줄은 그대로다 — 목록 첫 항목은 "숫자."으로 시작하는지만 본다
     private const string FirstReleaseVersion = "1.";
     private const string ReleaseNotesFirstLine = "첫 정식 버전입니다.";
@@ -95,6 +99,59 @@ public sealed class EditingAndTabsTests : IDisposable
         Assert.DoesNotContain(TypedText, File.ReadAllText(_samples.PathOf(SampleDocuments.OtherFileName)), StringComparison.Ordinal);
     }
 
+    // 05 E2E 시나리오 8 — 창 닫기 말고도 저장하지 않은 변경을 버릴 수 있는 동작(탭 닫기·보기 전환·F5)은 모두 먼저 묻고, [취소]면 그대로다
+    [Fact]
+    public void ClosingTabWithUnsavedChanges_CancelKeepsTabAndEdits()
+    {
+        // Arrange
+        using var session = AppSession.Launch(_samples.PathOf(SampleDocuments.OtherFileName));
+        MakeUnsavedEdit(session);
+
+        // Act — Ctrl+W(활성 탭 닫기) → [취소]. 탭의 닫기 단추는 마우스를 올려야 보여 키로 닫는다
+        EditorActions.Press(session, VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_W);
+        CancelUnsavedChangesDialog(session);
+
+        // Assert — 탭과 편집 내용이 남는다
+        Assert.Equal([SampleDocuments.OtherFileName], TabNames(session));
+        Assert.Equal(TitleOf("*" + SampleDocuments.OtherFileName), session.MainWindow.Title);
+        Assert.Equal(UiText.EditingBadge, session.FindById("EditingBadge").Name);
+        DiscardAndClose(session);
+    }
+
+    [Fact]
+    public void LeavingEditModeWithUnsavedChanges_CancelStaysInEditMode()
+    {
+        // Arrange
+        using var session = AppSession.Launch(_samples.PathOf(SampleDocuments.OtherFileName));
+        MakeUnsavedEdit(session);
+
+        // Act — Ctrl+E(보기 모드로) → [취소]
+        EditorActions.Press(session, VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_E);
+        CancelUnsavedChangesDialog(session);
+
+        // Assert — 편집 모드와 변경 표시가 그대로다
+        Assert.Equal(UiText.EditingBadge, session.FindById("EditingBadge").Name);
+        Assert.Equal(TitleOf("*" + SampleDocuments.OtherFileName), session.MainWindow.Title);
+        DiscardAndClose(session);
+    }
+
+    [Fact]
+    public void F5WithUnsavedChanges_CancelKeepsEdits()
+    {
+        // Arrange
+        using var session = AppSession.Launch(_samples.PathOf(SampleDocuments.OtherFileName));
+        MakeUnsavedEdit(session);
+
+        // Act — F5(다시 읽기) → [취소]
+        EditorActions.Press(session, VirtualKeyShort.F5);
+        CancelUnsavedChangesDialog(session);
+
+        // Assert — 파일을 다시 읽지 않아 변경 표시가 남고 파일도 그대로다
+        Assert.Equal(TitleOf("*" + SampleDocuments.OtherFileName), session.MainWindow.Title);
+        Assert.DoesNotContain(TypedText, File.ReadAllText(_samples.PathOf(SampleDocuments.OtherFileName)), StringComparison.Ordinal);
+        DiscardAndClose(session);
+    }
+
     [Fact]
     public void NavigationPanelButton_CollapsesAndRestoresTree()
     {
@@ -127,6 +184,28 @@ public sealed class EditingAndTabsTests : IDisposable
         var contents = AppSession.FindIn(help, "HelpContents");
         AppSession.WaitUntil(() => contents.FindAllChildren().Length == HelpSectionCount, "도움말 목차 수가 다릅니다.");
         AppSession.WaitUntil(() => help.FindFirstDescendant(cf => cf.ByName("Markdown 문법 도움말")) is not null, "도움말 문서가 보이지 않습니다.");
+        help.Close();
+    }
+
+    [Fact]
+    public void HelpContents_ChoosingLastSectionScrollsHelpDocument()
+    {
+        // Arrange — 05 E2E 시나리오 9: 목차를 고르면 그 문법으로 이동한다. 맨 끝 절(앱 정보)을 고르면 처음 보이던 첫 절 제목이 화면 밖으로 나간다
+        using var session = AppSession.Launch(_samples.PathOf(SampleDocuments.GuideFileName));
+        session.FindByName(SampleDocuments.GuideHeading);
+        Assert.True(session.BringToForeground(), NotForegroundMessage);
+        Keyboard.Type(VirtualKeyShort.F1);
+        var help = session.WaitForModalWindow(UiText.HelpWindowTitle);
+        var contents = AppSession.FindIn(help, "HelpContents");
+        AppSession.WaitUntil(() => contents.FindAllChildren().Length == HelpSectionCount, "도움말 목차 수가 다릅니다.");
+        AppSession.WaitUntil(() => HelpHeading(help, FirstHelpSection) is { IsOffscreen: false }, "도움말 첫 절 제목이 처음에 보이지 않습니다.");
+
+        // Act
+        session.FindSelectable(contents, LastHelpSection).Patterns.SelectionItem.Pattern.Select();
+
+        // Assert
+        AppSession.WaitUntil(() => HelpHeading(help, LastHelpSection) is { IsOffscreen: false }, "목차에서 고른 절 제목이 보이지 않습니다.");
+        AppSession.WaitUntil(() => HelpHeading(help, FirstHelpSection) is not { IsOffscreen: false }, "목차에서 맨 끝 절을 골랐는데 도움말이 스크롤하지 않았습니다.");
         help.Close();
     }
 
@@ -282,6 +361,37 @@ public sealed class EditingAndTabsTests : IDisposable
 
         return false;
     }
+
+    // 문서를 열고 편집 모드로 들어가 맨 앞에 글자를 넣는다 — 저장하지 않은 변경이 있는 상태
+    private static void MakeUnsavedEdit(AppSession session)
+    {
+        session.FindByName(SampleDocuments.OtherHeading);
+        EditorActions.EnterEditMode(session);
+        EditorActions.Press(session, VirtualKeyShort.CONTROL, VirtualKeyShort.HOME);
+        Keyboard.Type(TypedText);
+        EditorActions.WaitForUnsavedMark(session, SampleDocuments.OtherFileName);
+    }
+
+    private static void CancelUnsavedChangesDialog(AppSession session)
+    {
+        var dialog = session.WaitForModalWindow(UiText.UnsavedChangesTitle);
+        Assert.Equal(string.Format(UiText.UnsavedChangesFormat, SampleDocuments.OtherFileName), AppSession.FindIn(dialog, "DialogMessage").Name);
+        AppSession.FindIn(dialog, "DialogCancelButton").AsButton().Invoke();
+        AppSession.WaitUntil(() => session.OwnedWindows().Count == 0, "확인 대화상자가 닫히지 않았습니다.");
+    }
+
+    // 정리: 창을 닫고 [저장 안 함] — 샘플 파일에 편집 내용이 남지 않게 한다
+    private void DiscardAndClose(AppSession session)
+    {
+        session.MainWindow.Patterns.Window.Pattern.Close();
+        AppSession.FindIn(session.WaitForModalWindow(UiText.UnsavedChangesTitle), "DialogSecondaryButton").AsButton().Invoke();
+        AppSession.WaitUntil(() => session.Application.HasExited, "[저장 안 함] 뒤에 창이 닫히지 않았습니다.");
+        Assert.DoesNotContain(TypedText, File.ReadAllText(_samples.PathOf(SampleDocuments.OtherFileName)), StringComparison.Ordinal);
+    }
+
+    // 목차 항목도 같은 이름이라, 선택할 수 없는 요소(문서 안 제목)만 고른다
+    private static AutomationElement? HelpHeading(Window help, string name) =>
+        help.FindAllDescendants(cf => cf.ByName(name)).FirstOrDefault(element => !element.Patterns.SelectionItem.IsSupported);
 
     private static void WaitForTitle(AppSession session, string fileName) =>
         AppSession.WaitUntil(() => session.MainWindow.Title == TitleOf(fileName), $"{fileName}이(가) 열리지 않았습니다.");

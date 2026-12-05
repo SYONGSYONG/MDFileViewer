@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using MDFileViewer.Core.Abstractions;
 using MDFileViewer.Core.Services;
 using Microsoft.Web.WebView2.Core;
@@ -12,6 +13,10 @@ public sealed partial class WebViewHost
 {
     // 지금 찾는 글자. null이면 찾는 중이 아니다. 문서를 다시 보여 줄 때 이 글자로 다시 찾는다.
     private string? _findTerm;
+
+    // 찾기 요청 번호. 빠르게 친 글자마다 요청이 잠금을 기다리는데, 앞 요청이 잠금을 얻을 때는 이미 마지막 글자로 찾는다 —
+    // 뒤에 더 새 요청이 있으면 건너뛰어 같은 찾기를 두 번 하지 않는다(리뷰 2026-12-05)
+    private int _findRequest;
 
     // 편집기에서 찾는 말(01 F-28). 본문을 바꾸면 칠한 것이 사라져, 기억해 두었다가 다시 칠한다
     private (string Term, bool MatchCase)? _textHighlight;
@@ -44,7 +49,8 @@ public sealed partial class WebViewHost
     {
         ArgumentException.ThrowIfNullOrEmpty(term);
         _findTerm = term;
-        return RunInGateAsync(RestartFindInGateAsync, cancellationToken);
+        var request = ++_findRequest;
+        return RunInGateAsync(core => request == _findRequest ? RestartFindInGateAsync(core) : Task.CompletedTask, cancellationToken);
     }
 
     public void FindNext() => MoveFind(find => find.FindNext());
@@ -110,6 +116,24 @@ public sealed partial class WebViewHost
 
         // 개수·위치가 앞 찾기와 같으면 변경 이벤트가 오지 않을 수 있어 한 번 직접 알린다
         RaiseFindMatches(core.Find);
+    }
+
+    /// <summary>
+    /// 문서 표시·본문 교체 뒤에 다시 찾는다. 문서는 이미 그렸으므로 찾기가 실패해도(응답 시간 초과, 컨트롤을 다시 만드는 중) 문서 표시를
+    /// 실패로 만들지 않는다 — 전에는 그 예외가 "문서를 표시하지 못함"으로 번졌다(리뷰 2026-12-05). 사용자가 직접 찾은 경우(<see cref="StartFindAsync"/>)는
+    /// 예외를 그대로 올려 찾기 줄이 알린다. 잠금 안에서만 부른다.
+    /// </summary>
+    private async Task RestartFindAfterDisplayInGateAsync(CoreWebView2 core)
+    {
+        try
+        {
+            await RestartFindInGateAsync(core);
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or TimeoutException or COMException)
+        {
+            // 찾을 글자는 문서 내용일 수 있어 로그에 쓰지 않는다 (02 §13)
+            _logger.Warn("문서를 보인 뒤 다시 찾지 못했습니다 — 문서는 그대로 보입니다.", exception);
+        }
     }
 
     private void MoveFind(Action<CoreWebView2Find> move)

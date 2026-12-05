@@ -108,7 +108,7 @@ public sealed partial class WebViewHost : IViewerHost
                     _displayed = _displayed with { BodyHtml = bodyHtml };
                 }
 
-                await RestartFindInGateAsync(core);
+                await RestartFindAfterDisplayInGateAsync(core);
                 await ApplyTextHighlightInGateAsync(core);
             },
             cancellationToken);
@@ -223,7 +223,7 @@ public sealed partial class WebViewHost : IViewerHost
         await EnsureTemplateForRootAsync(core, DocumentUrlMapper.GetRootFolder(documentPath));
         await ExecuteScriptAsync(core, ViewerScriptBuilder.ShowDocument(bodyHtml, DocumentUrlMapper.ToDocumentUrl(documentPath)));
         _displayed = new DisplayedDocument(bodyHtml, documentPath);
-        await RestartFindInGateAsync(core);
+        await RestartFindAfterDisplayInGateAsync(core);
         await ApplyTextHighlightInGateAsync(core);
     }
 

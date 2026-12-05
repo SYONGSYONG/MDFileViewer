@@ -364,6 +364,11 @@ public sealed partial class MainViewModel : ObservableObject
                 NotifyExportCommands();
                 Find.NotifyCanOpenChanged();
                 break;
+
+            // 경로(FilePath)는 새 문서를 보인 뒤에 바뀌는데, 그때는 뷰어가 이미 새 개수를 알렸다 — 읽기를 시작할 때 옛 개수를 지운다(리뷰 2026-12-05)
+            case nameof(DocumentViewModel.State) when Document.State == DocumentState.Loading:
+                Find.ClearMatchesForNewDocument();
+                break;
         }
     }
 

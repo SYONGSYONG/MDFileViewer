@@ -271,6 +271,27 @@ public sealed class FindViewModelTests
         Assert.Contains(_logger.Entries, entry => entry.Level == "WARN");
     }
 
+    [Fact]
+    public async Task Next_AfterStartFailed_StartsSearchAgain()
+    {
+        // Arrange — 찾기 시작이 실패했다(시간 초과 등). 뷰어에는 찾기 세션이 없다
+        var find = Create();
+        find.OpenCommand.Execute(null);
+        _viewer.FindFailure = new TimeoutException("응답 없음");
+        find.Term = "apple";
+        _time.Advance(AppConstants.FindDebounce);
+        await find.PendingSearch;
+        _viewer.FindFailure = null;
+
+        // Act — Enter
+        find.NextCommand.Execute(null);
+        await find.PendingSearch;
+
+        // Assert — 세션이 없는 뷰어에 "다음"을 보내지 않고 처음부터 다시 찾는다(리뷰 2026-12-05)
+        Assert.Equal(["apple", "apple"], _viewer.FindStarts);
+        Assert.Equal(0, _viewer.FindNextCount);
+    }
+
     private FindViewModel Create() =>
         NoSyncContext.Create(() => new FindViewModel(_viewer, _time, _logger, () => _canOpen));
 

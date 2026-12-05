@@ -225,9 +225,12 @@ public sealed class OutlineViewModel : ObservableObject
 
         // 같은 문서를 다시 읽은 것이면(저장·새로고침) 읽던 절의 표시를 이어 간다 — 다음 물음까지 표시가 꺼졌다 켜지지 않게.
         // 다른 문서에 우연히 같은 id가 있어도 다음 물음이 바로잡는다
+        // 새 목록의 같은 절은 옛 것과 값이 같아(record) 속성 설정으로는 알림이 가지 않는다. 창은 목록을 바꾸면 선택이 풀리므로
+        // 목록을 알린 뒤에 읽던 절을 늘 다시 알린다 — 그래야 선택 표시가 돌아온다(리뷰 2026-12-05)
         var activeId = _activeHeading?.AnchorId;
-        ActiveHeading = activeId is null ? null : headings.FirstOrDefault(heading => string.Equals(heading.AnchorId, activeId, StringComparison.Ordinal));
+        _activeHeading = activeId is null ? null : headings.FirstOrDefault(heading => string.Equals(heading.AnchorId, activeId, StringComparison.Ordinal));
         OnPropertyChanged(nameof(Headings));
         OnPropertyChanged(nameof(IsEmpty));
+        OnPropertyChanged(nameof(ActiveHeading));
     }
 }

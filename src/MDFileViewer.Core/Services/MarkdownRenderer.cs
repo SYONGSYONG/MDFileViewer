@@ -184,7 +184,9 @@ public static class MarkdownRenderer
         {
             if (heading.TryGetAttributes()?.Id is { Length: > 0 } id)
             {
-                headings.Add(new OutlineHeading(heading.Level, PlainText(heading.Inline), id));
+                // 보이는 글자가 없는 제목(대체 글 없는 그림만 있는 제목)은 빈 목차 항목 대신 제목 id를 보인다(리뷰 2026-12-05)
+                var title = PlainText(heading.Inline);
+                headings.Add(new OutlineHeading(heading.Level, title.Length > 0 ? title : id, id));
             }
         }
 
@@ -209,6 +211,10 @@ public static class MarkdownRenderer
                     break;
                 case CodeInline code:
                     text.Append(code.Content);
+                    break;
+                case AutolinkInline autolink:
+                    // `<주소>`는 자식 글자 없이 주소만 가진다 — 화면에는 주소가 보인다
+                    text.Append(autolink.Url);
                     break;
                 case LineBreakInline:
                     text.Append(' ');

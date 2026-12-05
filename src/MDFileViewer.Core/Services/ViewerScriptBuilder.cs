@@ -59,10 +59,17 @@ public static class ViewerScriptBuilder
     {
         ArgumentNullException.ThrowIfNull(anchorId);
 
-        // 대상이 폼이면 `<input name="scrollIntoView">`가 요소의 메서드도 덮으므로 프로토타입으로 부른다
+        // 본문 요소 안에서 먼저 찾는다 — 제목 "Content"의 자동 id `content`처럼 템플릿 요소(<main id="content">, <base id="docbase">)와
+        // 겹치면 getElementById는 문서 순서상 먼저인 템플릿 요소를 돌려줘 맨 위로 갔다(리뷰 2026-12-05). 본문 밖 id만 페이지 전체에서 찾는다.
+        // 대상이 폼이면 `<input name="scrollIntoView">`가 요소의 메서드도 덮으므로 메서드는 모두 프로토타입으로 부른다
         return anchorId.Length == 0
             ? ScrollToTop
-            : $"(function(){{var e={GetElementById(anchorId)};if(e){{Element.prototype.scrollIntoView.call(e);}}}})();";
+            : "(function(){" +
+              $"var t={Literal(anchorId)};var c={GetElementById(ContentElementId)};var e=null;" +
+              "if(c){var l=Element.prototype.querySelectorAll.call(c,'[id]');" +
+              "for(var i=0;i<l.length;i++){if(Element.prototype.getAttribute.call(l[i],'id')===t){e=l[i];break;}}}" +
+              "if(!e){e=Document.prototype.getElementById.call(document,t);}" +
+              "if(e){Element.prototype.scrollIntoView.call(e);}})();";
     }
 
     /// <summary>문서 테마를 바꾼다. viewer.css가 `data-theme` 값으로 색 토큰을 고른다 (02 §6.6).</summary>

@@ -57,9 +57,24 @@ public sealed partial class ViewerScriptBuilderTests
         // Act
         var script = ViewerScriptBuilder.ScrollToAnchor(anchorId);
 
-        // Assert
-        Assert.Equal([anchorId], DecodeLiterals(script));
+        // Assert — 찾는 id와 본문 요소 id 두 글자만 리터럴로 들어간다
+        Assert.Equal([anchorId, ViewerScriptBuilder.ContentElementId], DecodeLiterals(script));
         Assert.Contains("Element.prototype.scrollIntoView.call(e)", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ScrollToAnchor_LooksInsideDocumentBodyBeforeWholePage()
+    {
+        // Act — 제목 "Content"의 자동 id `content`는 템플릿의 <main id="content">와 겹친다. getElementById는 문서 순서상 먼저인
+        // 템플릿 요소를 돌려줘 맨 위로 갔다(리뷰 2026-12-05) — 본문 요소 안에서 먼저 찾는다
+        var script = ViewerScriptBuilder.ScrollToAnchor("content");
+
+        // Assert — 본문 요소 안의 id 가진 요소를 프로토타입 메서드로 훑는다(문서가 메서드 이름을 덮어도 동작)
+        Assert.Contains("Element.prototype.querySelectorAll.call(c,'[id]')", script, StringComparison.Ordinal);
+        Assert.Contains("Element.prototype.getAttribute.call(l[i],'id')===t", script, StringComparison.Ordinal);
+        Assert.True(
+            script.IndexOf("querySelectorAll", StringComparison.Ordinal) < script.IndexOf("getElementById.call(document,t)", StringComparison.Ordinal),
+            "본문 안을 먼저 찾지 않습니다.");
     }
 
     [Fact]

@@ -217,6 +217,30 @@ public sealed class OutlineFollowTests
     }
 
     [Fact]
+    public async Task RereadingSameDocument_AnnouncesActiveHeadingAfterNewHeadings()
+    {
+        // Arrange — 읽던 절이 "설치"다
+        var main = await CreateMainAsync();
+        await main.NavigateToFileAsync(Guide);
+        main.Outline.ToggleCommand.Execute(null);
+        await main.Outline.PendingWork;
+        _viewer.ReadingPosition = new ViewerReadingPosition(120, main.Outline.Headings[1].AnchorId);
+        await main.Outline.FollowAsync();
+        var changes = new List<string?>();
+        main.Outline.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+
+        // Act — 같은 문서를 다시 읽는다. 새 목록의 "설치"는 옛 것과 값이 같다(record)
+        _codec.SetFile(Guide, "# 안내\n\n## 설치\n\n## 사용법\n\n## 부록\n");
+        await main.RefreshCommand.ExecuteAsync();
+        await main.Outline.PendingWork;
+
+        // Assert — 창은 목록을 바꾸면 선택이 풀리므로, 목록을 알린 뒤에 읽던 절도 다시 알려야 선택 표시가 돌아온다(리뷰 2026-12-05)
+        var lastHeadings = changes.LastIndexOf(nameof(OutlineViewModel.Headings));
+        Assert.True(lastHeadings >= 0, "목록 변경을 알리지 않았습니다.");
+        Assert.Contains(nameof(OutlineViewModel.ActiveHeading), changes.Skip(lastHeadings + 1));
+    }
+
+    [Fact]
     public async Task GetReadingPosition_WhileEditing_IsNullWithoutAskingViewer()
     {
         // Arrange

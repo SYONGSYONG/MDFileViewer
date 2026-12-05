@@ -1081,6 +1081,16 @@ WebView2의 찾기 API(`CoreWebView2.Find`)를 기본 찾기 창 없이 쓰고, 
 - **찾기 강조 색:** Chromium 기본 색(노랑·주황)을 그대로 쓴다 — 페이지 CSS로 바꿀 수 없고, 두 테마 바탕에서 모두 보인다(PoC-8 캡처).
 - **테스트:** `FindViewModelTests`(가짜 뷰어·가짜 시간), `MainViewModel` 연결(편집 모드 진입·문서 숨김 때 닫힘), E2E 1개(`Ctrl+F` → 입력 → `1/N` → `Enter` → `2/N` → 다른 문서 → 개수 바뀜 → `Esc`).
   `WebViewHost`의 다시 시작은 App 계층이라 E2E로만 확인한다.
+- **리뷰 반영 (2026-12-05, csharp-reviewer):**
+  - (HIGH) 문서 표시·본문 교체 안의 다시 찾기는 `RestartFindAfterDisplayInGateAsync`로 감싼다 — `Stop`·`StartAsync`의 `InvalidOperationException`·`TimeoutException`·`COMException`은
+    경고 로그만 남기고 삼킨다. 문서는 이미 그려졌으므로 찾기 실패가 "문서를 표시하지 못함"으로 번지지 않게 한다. 사용자가 직접 찾은 `StartFindAsync`는 예외를 그대로 올린다.
+    App 계층이고 찾기 실패를 일부러 일으킬 수 없어 빌드와 코드로만 확인했다.
+  - 찾기 시작이 실패하면 `_searchedTerm`도 지운다 — 다음 `Enter`·`F3`가 세션 없는 뷰어에 "다음"을 보내지 않고 처음부터 다시 찾는다(`FindViewModelTests`).
+  - 찾기 요청 번호(`_findRequest`) — 잠금을 기다리는 사이 더 새 요청이 있으면 앞 요청은 건너뛴다(같은 글자로 두 번 찾지 않음).
+  - 다른 문서를 읽기 시작하면(`DocumentState.Loading`) `FindViewModel.ClearMatchesForNewDocument`로 옛 개수를 지운다. 리뷰는 경로(`FilePath`) 변경 때 지우라 했지만,
+    경로는 새 문서를 보인 뒤에 바뀌고 그때는 뷰어가 이미 새 개수를 알렸으므로 읽기 시작 때로 했다(`MainViewModelFindTests`).
+  - 고치지 않은 LOW: `MainViewModel`이 `Find`를 해제하지 않음(앱 수명 동안 하나), 디바운서가 UI 스레드 밖에서 만들어지면 스레드 풀에서 찾음(지금은 UI 스레드에서 만든다),
+    개수가 있는데 위치 -1이 `0/N`으로 잠깐 보일 수 있음.
 
 ### 17.12 목차 패널 (01 F-21, 2026-11-22)
 
@@ -1098,6 +1108,15 @@ WebView2의 찾기 API(`CoreWebView2.Find`)를 기본 찾기 창 없이 쓰고, 
   (탐색 패널과 같은 방식, 애니메이션 없음 — 03 §8). 목록은 `ListBox`이고 고르면 이동한다(도움말 창 목차와 같다). 같은 항목을 다시 눌러도 이동하도록 클릭도 처리한다.
   `Ctrl+Shift+B`는 창 `InputBindings`.
 - **테스트:** `MarkdownRendererTests`(추출·렌더 id 대조), `OutlineViewModelTests`/`MainViewModel` 연결, `JsonSettingsStoreTests`(왕복), E2E 1개(켜기 → 항목 → 문서 바뀜 → 편집 모드에서 숨김).
+- **리뷰 반영 (2026-12-05, csharp-reviewer):**
+  - 앵커 이동 스크립트(`ViewerScriptBuilder.ScrollToAnchor`)는 본문 요소(`#content`) 안에서 id를 먼저 찾고, 없을 때만 페이지 전체에서 찾는다 — 제목 "Content"·"DocBase"의
+    자동 id가 템플릿 요소(`<main id="content">`, `<base id="docbase">`)와 겹치면 템플릿 요소로 가던 것을 막는다(목차·본문 안 `#content` 링크 모두). 메서드는 프로토타입으로 부른다.
+    단위 테스트는 스크립트 모양만 보고, 실제 이동은 E2E `OutlineTests.ChoosingHeadingWhoseIdMatchesTemplateElement_…`가 본다.
+  - 같은 문서를 다시 읽으면(저장·자동 새로고침) 새 목록을 알린 뒤 `ActiveHeading`을 늘 다시 알린다 — 같은 절은 값이 같은 record라 속성 설정으로는 알림이 가지 않아,
+    목록이 바뀌며 풀린 목록 선택이 다음 물음까지 돌아오지 않았다(`OutlineFollowTests`).
+  - 제목 글자에 자동 링크(`<주소>`)의 주소를 넣고, 보이는 글자가 없는 제목(대체 글 없는 그림만)은 제목 id를 보인다(`MarkdownOutlineTests`). 리뷰가 든 이모지(`:tada:`)는
+    이 앱 파이프라인에 이모지 확장이 없어 글자 그대로 나오므로 해당 없다.
+  - 고치지 않은 LOW: 새 문서의 제목을 뽑는 동안 옛 목록이 잠깐 남음, 목록에서 ↑↓마다 문서가 스크롤함·목록에서 문서로 돌아가는 키 없음, 이동 실패는 로그만(설계상 허용).
 
 ### 17.13 코드 블록 구문 색상 (01 F-22, 2026-11-22)
 
@@ -1841,3 +1860,4 @@ WebView2의 찾기 API(`CoreWebView2.Find`)를 기본 찾기 창 없이 쓰고, 
 - 2026-12-04: §15.3 CI와 자동 배포 — PR·main 빌드·Core 테스트, main에서 새 버전이면 설치 파일·매뉴얼을 GitHub Release로 (사용자 결정).
 - 2026-12-05: §17.33 감시를 멈춘 채 옮기기·이름 바꾸기·지우기(`TryFileOperationUnwatched`, `SuspendWatchingInside`·`ResumeWatching`) — 리뷰 HIGH, 실제 디스크에서 재현.
 - 2026-12-05: §17.33 리뷰 MEDIUM 반영 — 큰 파일 작업을 STA 스레드에서(`RunFileWork`·`StaWorker`·작업 중 막기), 휴지통 보내기를 `ShellRecycleBin`(영구 삭제 경고), 잡아 둔 경로 따라가기. §17.31 정규식 시간 초과 알리기·모두 바꾸기 중단.
+- 2026-12-05: §17.11·§17.12 코드 리뷰 반영 — 찾기: 표시 중 다시 찾기 실패를 표시 실패로 번지지 않게(HIGH), 시작 실패 뒤 다시 찾기, 요청 번호, 읽기 시작 때 옛 개수 지움. 목차: 본문 안에서 앵커 먼저 찾기, 다시 읽은 뒤 읽던 절 알림, 자동 링크·글자 없는 제목. LOW 6건 기록.

@@ -46,6 +46,29 @@ public sealed class OutlineTests : IDisposable
         AppSession.WaitUntil(() => OutlineList(session) is { IsOffscreen: false }, "보기 모드로 돌아왔는데 목차 패널이 보이지 않습니다.");
     }
 
+    [Fact]
+    public void ChoosingHeadingWhoseIdMatchesTemplateElement_ScrollsToThatHeading()
+    {
+        // Arrange — 제목 "Content"의 자동 id `content`는 뷰어 템플릿의 <main id="content">와 같다. 전에는 그 요소(문서 맨 위)로 가서
+        // 스크롤하지 않았다(리뷰 2026-12-05). 단위 테스트는 스크립트 모양만 보므로 실제 이동은 여기서 본다
+        const string CollidingHeading = "Content";
+        var filler = string.Concat(Enumerable.Range(0, FillerParagraphs).Select(number => $"채움 문단 {number}\n\n"));
+        var path = _samples.PathOf(FileName);
+        File.WriteAllText(path, $"# {FirstHeading}\n\n{filler}## {CollidingHeading}\n\n끝\n");
+        using var session = AppSession.Launch(path);
+        session.FindByName(FirstHeading);
+        session.FindById("OutlineButton").AsButton().Invoke();
+        var list = session.FindById("OutlineList");
+
+        // Act
+        session.FindSelectable(list, CollidingHeading).Patterns.SelectionItem.Pattern.Select();
+
+        // Assert
+        AppSession.WaitUntil(
+            () => DocumentHeading(session, FirstHeading) is not { IsOffscreen: false },
+            "id가 템플릿 요소와 같은 제목을 골랐는데 문서가 그 제목으로 스크롤하지 않았습니다.");
+    }
+
     private static AutomationElement? OutlineList(AppSession session) =>
         session.MainWindow.FindFirstDescendant(cf => cf.ByAutomationId("OutlineList"));
 

@@ -113,6 +113,17 @@ public sealed class FindViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>
+    /// 다른 문서를 읽기 시작했다. 옛 문서의 개수를 지운다 — 찾는 글자는 두고, 새 문서를 보이면 뷰어가 그 글자로 다시 세어 알린다.
+    /// </summary>
+    public void ClearMatchesForNewDocument()
+    {
+        if (IsOpen)
+        {
+            ClearMatches();
+        }
+    }
+
     public void Dispose()
     {
         _viewer.FindMatchesChanged -= OnMatchesChanged;
@@ -208,6 +219,8 @@ public sealed class FindViewModel : ObservableObject, IDisposable
             _logger.Warn("문서 안 찾기를 시작하지 못했습니다.", exception);
             if (string.Equals(_searchedTerm, term, StringComparison.Ordinal))
             {
+                // 뷰어에 찾기 세션이 없으니, 다음 Enter·F3는 "다음"이 아니라 처음부터 다시 찾게 한다(리뷰 2026-12-05)
+                _searchedTerm = null;
                 ClearMatches();
             }
         }

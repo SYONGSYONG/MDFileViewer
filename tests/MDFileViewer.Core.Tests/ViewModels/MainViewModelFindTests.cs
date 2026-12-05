@@ -10,6 +10,7 @@ public sealed class MainViewModelFindTests
 {
     private const string Docs = @"C:\Docs";
     private const string Guide = @"C:\Docs\guide.md";
+    private const string Other = @"C:\Docs\other.md";
 
     private readonly FakeFolderTreeService _treeService = new();
     private readonly FakeTextFileCodec _codec = new();
@@ -80,6 +81,32 @@ public sealed class MainViewModelFindTests
 
         // Assert
         Assert.False(main.Find.IsOpen);
+    }
+
+    [Fact]
+    public async Task OpeningAnotherDocument_ClearsOldMatchCountUntilViewerCountsAgain()
+    {
+        // Arrange — guide.md에서 찾아 3/12가 보인다
+        _treeService.SetFiles(Docs, "guide.md", "other.md");
+        _codec.SetFile(Other, "# 다른 문서");
+        var main = await CreateMainAsync();
+        await main.NavigateToFileAsync(Guide);
+        var find = main.Find;
+        find.OpenCommand.Execute(null);
+        find.Term = "안";
+        _time.Advance(AppConstants.FindDebounce);
+        await find.PendingSearch;
+        _viewer.RaiseFindMatches(12, 3);
+        Assert.Equal(string.Format(UiText.FindStatusFormat, 3, 12), find.StatusText);
+
+        // Act — 다른 문서를 연다. 뷰어는 아직 새 개수를 알리지 않았다
+        await main.NavigateToFileAsync(Other);
+
+        // Assert — 옛 문서의 개수를 새 문서에 남기지 않는다(리뷰 2026-12-05). 찾기 줄은 열린 채 뷰어가 다시 센 개수를 받는다
+        Assert.True(find.IsOpen);
+        Assert.Equal(string.Empty, find.StatusText);
+        _viewer.RaiseFindMatches(1, 1);
+        Assert.Equal(string.Format(UiText.FindStatusFormat, 1, 1), find.StatusText);
     }
 
     private async Task<MainViewModel> CreateMainAsync()

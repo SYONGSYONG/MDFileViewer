@@ -28,6 +28,22 @@ public sealed class MarkdownOutlineTests
     }
 
     [Fact]
+    public void ExtractHeadings_AutolinkAndImageOnlyHeadings_HaveVisibleTitles()
+    {
+        // Arrange — 자동 링크(`<주소>`)만 든 제목, 대체 글이 없는 그림만 든 제목(리뷰 2026-12-05: 빈 목차 항목)
+        const string markdown = "## <https://example.com>\n\n## ![](a.png)\n";
+
+        // Act
+        var headings = MarkdownRenderer.ExtractHeadings(markdown);
+
+        // Assert — 자동 링크는 화면에 보이는 주소 글자, 보이는 글자가 없으면 제목 id를 쓴다
+        Assert.Equal(2, headings.Count);
+        Assert.Equal("https://example.com", headings[0].Title);
+        Assert.False(string.IsNullOrWhiteSpace(headings[1].Title));
+        Assert.Equal(headings[1].AnchorId, headings[1].Title);
+    }
+
+    [Fact]
     public void ExtractHeadings_AnchorsMatchRenderedHeadingIds()
     {
         // Arrange — 같은 제목(접미사 -1), 강조·코드·링크가 든 제목, 밑줄 방식 제목
