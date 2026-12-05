@@ -457,3 +457,8 @@ Q: (리뷰 반영) HIGH + MEDIUM 모두, 커밋은 반영 끝나면 함께
 A: 12-1 찾기 — WebViewHost.Find.cs(표시 중 다시 찾기 예외를 삼킴, 요청 번호), FindViewModel(시작 실패 뒤 다시 찾기, ClearMatchesForNewDocument), MainViewModel(읽기 시작 때 옛 개수 지움).
    12-2 목차 — ViewerScriptBuilder.ScrollToAnchor(본문 안 먼저), OutlineViewModel.SetHeadings(ActiveHeading 다시 알림), MarkdownRenderer(자동 링크·글자 없는 제목).
    테스트 먼저 6개(+기존 1개 갱신) 실패 확인 → 구현, Core 1,597개 통과, 앱·E2E 빌드 경고 0. E2E OutlineTests 1개 추가(실행 전). 문서: 02 §17.11·§17.12, 05 12-1·12-2.
+
+[2026-12-05 19:10]
+Q: E2E 전체 테스트 시작해
+A: 1회차 69/71 — 새 테스트 2개 결함(툴바 색을 포커스 테두리에서 읽음, 도움말 목차 항목 글자를 문서 제목으로 잡음) 고쳐 통과(ZoomAndThemeTests.cs·EditingAndTabsTests.cs).
+   2회차 70/71 — CrowdedFolderTests 간헐 실패(단독 3회 중 1회). .claude/05-tasks.md: 11-3·12-1·12-2·12-4 ✅, 11-8(간헐 실패 조사) 추가.

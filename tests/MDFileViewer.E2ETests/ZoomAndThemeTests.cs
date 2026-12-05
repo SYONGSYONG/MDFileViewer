@@ -20,6 +20,9 @@ public sealed class ZoomAndThemeTests : IDisposable
     // 뷰어 컨트롤(WebView2 래퍼)은 UIA에 AutomationId로 나오지 않아(2026-11-21) 문서 안 요소를 기준으로 잡는다.
     private const double DocumentMarginProbeDips = 20;
 
+    // 테마 버튼 왼쪽 위에서 이만큼 안쪽(DIP) — 포커스 테두리(약 2)보다 안이고 글리프(가운데 16)보다 바깥이다
+    private const double ToolbarProbeInsetDips = 4;
+
     // 편집기 아래 끝에서 이만큼 위(DIP) — 가로 스크롤바(짧은 문서에는 없다)보다 위이고 글자 줄(7줄)보다 아래다
     private const double EditorBottomProbeDips = 24;
 
@@ -317,11 +320,13 @@ public sealed class ZoomAndThemeTests : IDisposable
         return item!;
     }
 
-    // 버튼 가장자리 한 점은 버튼 뒤 툴바 바탕색이다(가운데는 글리프)
+    // 버튼 안쪽 가장자리 근처 한 점은 버튼 뒤 툴바 바탕색이다(가운데는 글리프). 맨 가장자리는 키보드 포커스 테두리(파랑)가 덮을 수 있어
+    // 조금 안쪽을 찍는다 — 키 입력 뒤 메뉴를 닫으면 포커스가 테마 버튼으로 돌아와 테두리가 보였다(2026-12-05 E2E 실패 화면)
     private static Color ToolbarBackground(AppSession session)
     {
         using var image = Capture.Element(session.FindById("ThemeButton"));
-        return image.Bitmap.GetPixel(1, 1);
+        var inset = (int)Math.Round(ToolbarProbeInsetDips * session.DpiScale);
+        return image.Bitmap.GetPixel(inset, inset);
     }
 
     // 문서 첫 제목 바로 왼쪽(본문 여백)의 한 점. 화면을 찍으므로 그 점이 앱 창에 보일 때만 찍는다.

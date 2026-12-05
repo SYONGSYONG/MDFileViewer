@@ -198,14 +198,14 @@ public sealed class EditingAndTabsTests : IDisposable
         var help = session.WaitForModalWindow(UiText.HelpWindowTitle);
         var contents = AppSession.FindIn(help, "HelpContents");
         AppSession.WaitUntil(() => contents.FindAllChildren().Length == HelpSectionCount, "도움말 목차 수가 다릅니다.");
-        AppSession.WaitUntil(() => HelpHeading(help, FirstHelpSection) is { IsOffscreen: false }, "도움말 첫 절 제목이 처음에 보이지 않습니다.");
+        AppSession.WaitUntil(() => HelpHeading(session, help, FirstHelpSection) is { IsOffscreen: false }, "도움말 첫 절 제목이 처음에 보이지 않습니다.");
 
         // Act
         session.FindSelectable(contents, LastHelpSection).Patterns.SelectionItem.Pattern.Select();
 
         // Assert
-        AppSession.WaitUntil(() => HelpHeading(help, LastHelpSection) is { IsOffscreen: false }, "목차에서 고른 절 제목이 보이지 않습니다.");
-        AppSession.WaitUntil(() => HelpHeading(help, FirstHelpSection) is not { IsOffscreen: false }, "목차에서 맨 끝 절을 골랐는데 도움말이 스크롤하지 않았습니다.");
+        AppSession.WaitUntil(() => HelpHeading(session, help, LastHelpSection) is { IsOffscreen: false }, "목차에서 고른 절 제목이 보이지 않습니다.");
+        AppSession.WaitUntil(() => HelpHeading(session, help, FirstHelpSection) is not { IsOffscreen: false }, "목차에서 맨 끝 절을 골랐는데 도움말이 스크롤하지 않았습니다.");
         help.Close();
     }
 
@@ -389,9 +389,28 @@ public sealed class EditingAndTabsTests : IDisposable
         Assert.DoesNotContain(TypedText, File.ReadAllText(_samples.PathOf(SampleDocuments.OtherFileName)), StringComparison.Ordinal);
     }
 
-    // 목차 항목도 같은 이름이라, 선택할 수 없는 요소(문서 안 제목)만 고른다
-    private static AutomationElement? HelpHeading(Window help, string name) =>
-        help.FindAllDescendants(cf => cf.ByName(name)).FirstOrDefault(element => !element.Patterns.SelectionItem.IsSupported);
+    // 목차 항목도 같은 이름이고, 항목 안의 글자 요소는 선택할 수 없어 선택 가능 여부로는 가를 수 없다(2026-12-05 E2E 실패) —
+    // 목차 목록 밖(문서 안)의 요소만 고른다
+    private static AutomationElement? HelpHeading(AppSession session, Window help, string name)
+    {
+        var contents = help.FindFirstDescendant(cf => cf.ByAutomationId("HelpContents"));
+        return help.FindAllDescendants(cf => cf.ByName(name))
+            .FirstOrDefault(element => !element.Patterns.SelectionItem.IsSupported && (contents is null || !IsWithin(session, element, contents)));
+    }
+
+    private static bool IsWithin(AppSession session, AutomationElement element, AutomationElement container)
+    {
+        var walker = session.Automation.TreeWalkerFactory.GetControlViewWalker();
+        for (var current = walker.GetParent(element); current is not null; current = walker.GetParent(current))
+        {
+            if (current.Equals(container))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private static void WaitForTitle(AppSession session, string fileName) =>
         AppSession.WaitUntil(() => session.MainWindow.Title == TitleOf(fileName), $"{fileName}이(가) 열리지 않았습니다.");
