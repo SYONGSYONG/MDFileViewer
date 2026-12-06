@@ -30,4 +30,7 @@ public interface IDialogService
     /// 입력란 아래에 보여 주고 확인을 막는다. 취소하면 <c>null</c>.
     /// </summary>
     string? PromptText(TextPromptRequest request);
+
+    /// <summary>지난 실행이 남긴 편집 내용을 되살릴지 묻는다 — 되살리기 / 버리기 / 나중에 (01 F-50, 03 §10.2).</summary>
+    RecoveryChoice AskRecovery(IReadOnlyList<string> fileNames);
 }

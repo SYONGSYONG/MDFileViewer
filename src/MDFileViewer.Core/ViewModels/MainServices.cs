@@ -43,6 +43,12 @@ public sealed record MainServices(IDialogService Dialogs, IShellLauncher Shell, 
     /// </summary>
     public Func<Action, Task> RunFileWork { get; init; } = RunInline;
 
+    /// <summary>저장하지 않은 편집 내용의 백업 (01 F-50). 기본은 백업하지 않는다 — 앱은 <see cref="RecoveryStore"/>를 넣는다.</summary>
+    public IRecoveryStore Recovery { get; init; } = NullRecoveryStore.Instance;
+
+    /// <summary>되살리기 전에 지금 파일 내용을 읽는다 (01 F-50). 테스트는 가짜 파일로 바꾼다.</summary>
+    public ITextFileCodec Codec { get; init; } = new TextFileCodec();
+
     /// <summary>작업을 부른 스레드에서 바로 하고, 실패는 돌려주는 작업에 담는다.</summary>
     public static Task RunInline(Action work)
     {

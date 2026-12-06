@@ -217,6 +217,43 @@ body {
   white-space: pre;
 }
 
+/* 코드 복사 단추 (01 F-48, 03 §6.4). viewer.js가 단추 하나를 본문 밖(body 끝)에 두고, 마우스가 올라간 코드 블록의 오른쪽 위로
+   옮긴다(top·left는 블록 오른쪽 위 모서리, 단추 폭만큼 왼쪽으로 민다). 블록마다 단추를 붙이지 않아 본문을 넣는 비용이 늘지 않는다.
+   단추 글자는 생성 글자라 문서 글자에 섞이지 않는다(뷰어 안 찾기·글자 선택에 잡히지 않는다). */
+body > button.copy-code {
+  position: absolute;
+  z-index: 1;
+  transform: translateX(-100%);
+  padding: 2px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--surface-document);
+  color: var(--text-primary);
+  font: 12px/1.5 "Segoe UI", "Malgun Gothic", sans-serif;
+  /* 왼쪽 끝을 블록 오른쪽에 두고 왼쪽으로 민다 — 오른쪽 남은 폭이 좁아 "복사됨"이 두 줄로 꺾이지 않게 */
+  white-space: nowrap;
+  cursor: pointer;
+  display: none;
+}
+
+body > button.copy-code[data-visible],
+body > button.copy-code[data-state] {
+  display: block;
+}
+
+body > button.copy-code::before {
+  content: attr(data-label);
+}
+
+body > button.copy-code:hover {
+  background: var(--surface-hover);
+}
+
+body > button.copy-code:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 /* 코드 블록 구문 색상 (03 §6.1). 렌더러가 토큰을 이 클래스의 span으로 감싼다(02 §17.13). 색은 테마 변수라 테마를 바꾸면 바로 따라 바뀐다.
    굵기·기울임은 바꾸지 않는다 — 고정폭 정렬을 지킨다. */
 .markdown-body pre .tk-comment { color: var(--code-comment); }
@@ -271,6 +308,39 @@ body {
   border-left: 4px solid var(--quote-bar);
   color: var(--text-secondary);
 }
+
+/* GitHub 알림 상자 (01 F-47, 03 §6.3). Markdig가 `> [!NOTE]`를 이 클래스들로 낸다(MarkdownRendererTests가 확인).
+   종류 색은 있는 토큰을 쓴다 — 막대와 제목만 칠하고 바탕은 칠하지 않는다(종이와 잉크). */
+.markdown-body .markdown-alert {
+  --alert-color: var(--quote-bar); /* 모르는 종류(`[!FOO]`)는 제목 없이 인용 막대 색으로 */
+  margin: 0 0 0.9em;
+  padding: 0 1em;
+  border-left: 4px solid var(--alert-color);
+}
+
+.markdown-body .markdown-alert > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown-body .markdown-alert-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 0.4em;
+  color: var(--alert-color);
+  font-weight: 600;
+}
+
+.markdown-body .markdown-alert-title svg {
+  flex: none;
+  fill: currentColor;
+}
+
+.markdown-body .markdown-alert-note { --alert-color: var(--accent); }
+.markdown-body .markdown-alert-tip { --alert-color: var(--status-success); }
+.markdown-body .markdown-alert-important { --alert-color: var(--code-function); }
+.markdown-body .markdown-alert-warning { --alert-color: var(--code-type); }
+.markdown-body .markdown-alert-caution { --alert-color: var(--status-danger); }
 
 .markdown-body hr {
   height: 0;
@@ -385,6 +455,13 @@ body {
     display: block;
   }
 
+  /* 복사 단추는 화면에서만 쓴다 (01 F-48) */
+  body > button.copy-code,
+  body > button.copy-code[data-visible],
+  body > button.copy-code[data-state] {
+    display: none;
+  }
+
   /* 제목만 쪽 끝에 남거나 그림·표·코드가 쪽 사이에서 잘리지 않게 한다(한 쪽보다 길면 브라우저가 나눈다) */
   .markdown-body h1,
   .markdown-body h2,
@@ -399,6 +476,7 @@ body {
   .markdown-body table,
   .markdown-body img,
   .markdown-body blockquote,
+  .markdown-body .markdown-alert,
   .markdown-body .diagram {
     break-inside: avoid;
   }

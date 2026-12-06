@@ -2,6 +2,7 @@ using System.Windows;
 using MDFileViewer.Core;
 using MDFileViewer.Core.Abstractions;
 using MDFileViewer.Core.Models;
+using MDFileViewer.Core.Services;
 using MDFileViewer.Views;
 using Microsoft.Win32;
 
@@ -40,6 +41,20 @@ public sealed class DialogService : IDialogService
         MessageDialog.Show(Owner, UiText.ConvertToUtf8Title, string.Format(UiText.ConvertToUtf8Format, fileName), UiText.ConvertToUtf8Button, UiText.CancelButton);
 
     public string? PromptText(TextPromptRequest request) => TextInputDialog.Show(Owner, request);
+
+    public RecoveryChoice AskRecovery(IReadOnlyList<string> fileNames) =>
+        MessageDialog.ShowChoice(
+            Owner,
+            UiText.RecoveryTitle,
+            RecoveryMessages.Question(fileNames),
+            UiText.RestoreButton,
+            UiText.DiscardButton,
+            UiText.LaterButton) switch
+        {
+            MessageDialogResult.Primary => RecoveryChoice.Restore,
+            MessageDialogResult.Secondary => RecoveryChoice.Discard,
+            _ => RecoveryChoice.Later,
+        };
 
     public string? PickSaveFile(SaveFileRequest request)
     {

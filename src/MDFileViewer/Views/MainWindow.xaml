@@ -975,6 +975,12 @@
                             Visibility="{Binding Document.LastWriteText, Converter={StaticResource NullToVisibility}}">
                         <TextBlock Style="{StaticResource StatusText}" Text="{Binding Document.LastWriteText}" />
                     </Border>
+                    <!-- 글자 수·읽는 시간 (01 F-49) -->
+                    <Border Style="{StaticResource StatusSegment}"
+                            Visibility="{Binding Document.StatisticsText, Converter={StaticResource NullToVisibility}}">
+                        <TextBlock Style="{StaticResource StatusText}" Text="{Binding Document.StatisticsText}"
+                                   AutomationProperties.AutomationId="StatisticsText" />
+                    </Border>
                     <Border Style="{StaticResource StatusSegment}"
                             Visibility="{Binding Document.Notice, Converter={StaticResource NullToVisibility}}">
                         <TextBlock Style="{StaticResource StatusText}" Foreground="{DynamicResource Status.Danger}"

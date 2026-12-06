@@ -25,6 +25,11 @@ public interface ITextBuffer
 
     /// <summary>내용을 통째로 바꾸고 저장한 상태로 둔다(바깥 변경 다시 읽기, 저장 안 함). 실행 취소 기록도 지운다.</summary>
     void ReplaceText(string text);
+
+    /// <summary>
+    /// 내용을 통째로 바꾸되 편집 하나로 둔다 — 변경 있음이 되고, 실행 취소하면 앞 내용으로 돌아간다(편집 내용 되살리기, 01 F-50).
+    /// </summary>
+    void SetTextAsEdit(string text);
 }
 
 /// <summary>편집을 시작할 때 탭의 버퍼를 만든다.</summary>

@@ -609,6 +609,10 @@ MDFileViewer.exe --unassociate
 | `DriveReadyTimeout` | 3초 | 드라이브 준비 확인 최대 대기 (§7.1) |
 | `LargeFileWarningBytes` | 5 × 1024 × 1024 | 큰 파일 경고 기준 (F-04) |
 | `StatusMessageDuration` | 3초 (`TimeSpan`) | 상태 표시줄 일시 메시지 표시 시간 |
+| `ReadingCharactersPerMinute` | 500 | 읽는 시간 어림 — 1분에 읽는 글자 수(공백 제외) (F-49) |
+| `RecoveryBackupDelay` | 2초 (`TimeSpan`) | 마지막 입력 뒤 편집 내용 백업까지 대기 (F-50) |
+| `RecoveryListLimit` | 5 | 되살리기 대화상자에 이름을 적는 파일 수 (F-50) |
+| `RecoveryShutdownWait` | 3초 (`TimeSpan`) | 창을 닫을 때 백업 정리를 기다리는 상한 (F-50) |
 | `MarkdownExtensions` | `.md`, `.markdown` | 대상 확장자 |
 | `EditorTabSize` | 4 | 탭 키 공백 수 |
 | `DefaultEditorSplitRatio` | 0.5 | 편집기:미리보기 기본 비율 |
@@ -653,7 +657,7 @@ MDFileViewer.exe --unassociate
 | `HighlightCacheMaxLength` | 2,000,000 | 색 입힌 블록을 기억해 두는 코드 글자 수 합의 상한 — 넘으면 비운다 (§17.13) |
 
 뷰어 스크립트에만 쓰는 값은 `viewer.js` 머리에 이름 있는 상수로 둔다 — `CACHE_LIMIT`(200, 기억해 두는 그림 수. 넘으면 전부 비운다),
-`BLOCK_SELECTOR`(`pre > code.language-mermaid`), `DIAGRAM_CLASS`(`diagram`), `FAILED_ATTRIBUTE`(`data-diagram-failed`).
+`BLOCK_SELECTOR`(`pre > code.language-mermaid`), `DIAGRAM_CLASS`(`diagram`), `FAILED_ATTRIBUTE`(`data-diagram-failed`), `COPY_FEEDBACK_MS`(1500, 복사 단추의 "복사됨" 표시 시간, F-48).
 
 WebView2에만 쓰는 값은 App의 `WebViewHost` 안에 이름 있는 상수로 둔다.
 
@@ -1795,6 +1799,64 @@ WebView2의 찾기 API(`CoreWebView2.Find`)를 기본 찾기 창 없이 쓰고, 
   ④ 정규식 시간 초과 — §17.31.
   **고치지 않은 LOW:** 대소문자만 바꾼 폴더 안 파일의 트리 선택이 옛 노드에 남을 수 있음, 지울 때 즐겨찾기에서 빠지는 것을 알리지 않음, 폴더 복사가 정션을 따라감,
   탭 끌기 중 낡은 배치로 잼(실제 화면 확인 필요). 정규식을 칠 때마다 식을 다시 만든다(캐시 없음).
+
+### 17.34 알림 상자, 코드 복사, 글자 수, 편집 내용 백업 (01 F-47~F-50, 2026-12-06)
+
+새 패키지 없음.
+
+**F-47 알림 상자.** Markdig 1.6의 `UseAdvancedExtensions()`가 이미 `UseAlertBlocks()`를 넣는다(레포 밖 콘솔로 확인 — `> [!NOTE]`가
+`<div class="markdown-alert markdown-alert-note"><p class="markdown-alert-title"><svg …>…</svg>Note</p>…</div>`가 된다). 파이프라인은 그대로 두고
+`viewer.css`에 `.markdown-alert`·`-title`·종류별 색(03 §6.3)만 더한다. 원시 HTML 정리(§6.4)는 `<meta`만 바꾸므로 SVG가 남는다.
+내보낸 HTML은 `viewer.css`를 통째로 넣으므로(§17.17) 따로 할 일이 없다. 테스트: `MarkdownRendererTests`(다섯 종류가 클래스로 나온다),
+`ViewerTemplateTests`(종류마다 색 변수 규칙이 있다).
+
+**F-48 코드 복사.** 단추는 **하나**다(2026-12-06 사용자 기준 "느려지면 안 된다" — 처음 판은 본문을 넣을 때마다 모든 `pre`를 `div`로 감싸고
+단추를 붙여, 편집 미리보기에서는 입력마다 블록 수만큼 DOM을 고쳤다). `viewer.js`가 처음 코드 블록에 마우스가 올라갈 때 `button.copy-code`
+(`type=button`, `aria-label="코드 복사"`, 글자는 CSS `::before`의 `attr(data-label)`)를 만들어 `body` 끝(본문 `main` 밖)에 둔다.
+- `window`의 `mouseover`(캡처, passive) 하나가 대상의 가장 가까운 `pre`를 찾아(본문 안, Mermaid 원문 제외) 단추를 그 블록 오른쪽 위 모서리로 옮긴다
+  (`position: absolute` 문서 좌표 + `translateX(-100%)`). 블록 밖으로 나가거나, 창 크기가 바뀌거나, 문서 영역을 벗어나면 숨긴다.
+  `renderDiagrams`(본문·테마를 바꿀 때마다 불린다)는 단추를 숨기기만 한다 — 본문을 넣는 비용이 늘지 않는다.
+- 복사: `navigator.clipboard.writeText(code의 innerText)` — 보이는 글자만이라 문서가 CSS로 숨긴 글자가 섞이지 않는다(리뷰 2026-12-06). 끝 줄바꿈 하나는 뺀다.
+  템플릿은 `https://appassets.example`(보안 컨텍스트)이고 클릭(사용자 활성화) 안에서 부른다. 실패하면 숨긴 `textarea`를 골라
+  `document.execCommand('copy')`로 한 번 더 하고, 그것도 실패하면 "복사하지 못함". 웹 메시지는 꺼 둔 채다(§6.3).
+- 클릭 처리기는 이 스크립트가 만든 단추 객체일 때만 동작한다. CSS 선택자는 `body > button.copy-code`라 문서 안의 같은 클래스 요소에 닿지 않는다.
+- 내보내기: 단추가 본문 밖이라 `exportHtml()`(본문 복사본)에 들어가지 않는다. 인쇄·PDF는 `@media print`에서 숨긴다.
+- 키보드: 단추는 마우스를 올렸을 때만 있어 `Tab`으로 갈 수 없다(01 F-48의 범위 결정).
+- 테스트: `ViewerTemplateTests.Features`(단추 하나·본문 밖·`renderDiagrams`가 숨기기만 함·`innerText`·인쇄 숨김), E2E(코드에 마우스를 올려 단추를 눌러 클립보드 확인).
+
+**F-49 글자 수.** Core `TextStatistics.Measure(markdown)` → `TextStatistics(int Characters, int ReadingMinutes)`.
+`Markdown.ToPlainText(markdown, 같은 파이프라인)`의 결과에서 공백(`char.IsWhiteSpace`)이 아닌 글자를 `Rune` 단위로 센다(이모지 한 개 = 1).
+읽는 시간은 `ceil(Characters / ReadingCharactersPerMinute)`, 0자는 0분. 문서를 한 번 더 해석하므로 **문서를 보여 준 뒤** 센다 —
+`DocumentViewModel`이 화면에 보낸 다음(파일 읽기·다시 읽기, 편집 탭 보이기, 편집 미리보기) `StartStatistics(text)`가 스레드 풀에서 세어
+`Statistics`에 둔다. 한 번에 하나만 센다: 세는 동안 온 새 글은 마지막 것만 기억했다가 끝난 뒤 센다. 세는 사이 다른 글을 보여 줬으면 결과를 버린다.
+`StatisticsText`(`글자 {0:N0}자 · 약 {1}분` / `… · 1분 미만`)를 상태 표시줄이 묶는다. 문서가 보이지 않으면 `null`.
+측정(2026-12-06, Release, 레포 밖 콘솔, PC가 바쁜 상태): 98KB 일반 문서 변환 39.0ms·세기 23.8ms, 98KB 코드 문서 4.9ms·3.1ms(중앙값 20회) —
+그리기 전에 셌다면 일반 문서 표시가 약 60% 늦어졌다.
+
+**F-50 편집 내용 백업.**
+- **위치:** `%LOCALAPPDATA%\MDFileViewer\recovery\<세션 GUID>\`. 세션 폴더마다 `session.lock`(실행하는 동안 `FileShare.None`으로 열어 둔다)과
+  탭마다 `<항목 GUID>.md`(편집 내용, UTF-8 BOM 없음) + `<항목 GUID>.json`(`{ "path", "savedAt", "fileSize", "fileLastWrite" }` — 백업 때 탭이 알던 파일 상태)을 둔다.
+  쓸 때는 `.tmp`에 쓰고 바꿔 끼운다(md 먼저, json 나중 — json이 있으면 md도 있다). Debug 빌드는 `MDFILEVIEWER_E2E_RECOVERY`로 위치를 바꾼다(E2E가 실제 백업을 보지 않게).
+- **남은 세션 판별:** 다른 세션 폴더의 `session.lock`을 `FileShare.None`으로 열 수 있으면 그 실행은 끝난 것이다(프로세스가 죽으면 OS가 잠금을 푼다).
+  열지 못하면 실행 중인 창의 것이므로 건드리지 않는다. `session.lock`이 없고 항목이 있는 폴더도 남은 것으로 본다. 세션 폴더는 첫 백업을 쓸 때 만든다(잠금 먼저).
+- **Core:** `IRecoveryStore`(실제 `RecoveryStore(root)`) — `Save(entryId, path, text, FileMetadata?)`, `Delete(entryId)`, `DeleteSession()`(정상 종료),
+  `FindLeftovers()` → 남은 항목 목록(같은 경로가 여러 개면 `savedAt`이 가장 늦은 것), `Discard(leftovers)`, `Keep(leftover)` → 옮긴 md 경로(되살리지 못한 편집).
+  `RecoveryCoordinator`(MainViewModel.Recovery.cs)가 탭마다 `Debouncer`(`RecoveryBackupDelay`)를 두고 `BufferChanged`·`FilePath` 변경에 걸어,
+  `IsDirty`면 쓰고 아니면 지운다. 탭이 닫히면(`Tabs` 컬렉션에서 빠지면) 지운다. 쓰기는 `GetText()`를 화면 스레드에서 꺼낸 뒤 스레드 풀에서 한다.
+  쓰기 실패는 로그만 남긴다(편집을 막지 않는다).
+- **되살리기:** 시작 순서의 첫 문서 준비 뒤 `MainViewModel.OfferRecoveryAsync()`. 남은 항목마다 지금 파일을 읽어 내용이 같으면 바로 지우고,
+  남은 것이 있으면 `IDialogService.AskRecovery(fileNames)` → `RecoveryChoice.Restore|Discard|Later`.
+  Restore: 파일이 있으면 고정 탭으로 열고 `BeginEdit` → `ITextBuffer.SetTextAsEdit(text)`(실행 취소할 수 있는 편집 하나로 바꾼다 — 변경 있음) →
+  탭의 `KnownMetadata`를 백업 때의 파일 상태로 바꾼다(그 뒤 바뀐 파일이면 저장할 때 §17.1의 덮어쓰기 확인이 나온다). 항목은 지운다 — 이 세션이 다시 백업한다.
+  파일이 없으면 `Keep`으로 `recovery\되살리지 못한 편집\<이름> (yyyy-MM-dd HHmmss).md`로 옮기고 위치를 알린다.
+- **정상 종료:** 닫기가 확정되면(`CloseConfirmed`, 설정 저장보다 먼저 — 그쪽이 실패해도 정리되게) `EndRecoverySession()`이 대기 타이머를 멈추고
+  `DeleteSession()`을 작업 줄에 세운 뒤 `RecoveryShutdownWait`(3초)까지만 기다린다. `DeleteSession`은 잠금을 쥔 채 항목을 먼저 지우고 잠금을 푼 뒤
+  폴더를 지운다 — 그 사이 다른 창이 버린 편집을 남은 것으로 보지 않게(리뷰 2026-12-06).
+- **되살린 뒤:** 되살린 탭은 곧바로 이 실행의 백업에 쓰고(대기 없이), 그 쓰기가 끝난 뒤 지난 항목을 지운다. 옮겨 두기(`Keep`)에 실패한 항목은 지우지 않아
+  다음 실행에서 다시 묻는다. 파일을 읽다 어떤 예외가 나도 그 항목만 "다름"으로 보고 나머지를 계속한다. 끝난 세션 폴더에 되살릴 항목이 없으면 `FindLeftovers`가 치운다.
+- **비용:** 입력마다 대기 타이머를 다시 거는 것(`Debouncer.Trigger`)이 약 0.4µs. 시작할 때 백업 폴더 훑기는 폴더가 없으면 약 0.3ms, 비어 있으면 약 1.4ms(스레드 풀, 창·첫 문서 뒤).
+- **보안:** 백업은 사용자 프로필(`%LOCALAPPDATA%`) 안이라 같은 사용자만 읽는다. 문서 내용이 디스크에 한 벌 더 생기는 것은 01 F-50의 목적 자체다.
+
 ## 변경 이력
 
 - 2026-11-17: 최초 작성 — 스택, 의존성(승인 3·요청 4), 구조, 렌더링 안 A/B, 셸 통합 레지스트리, 설정 스키마, PoC 6건, 테스트 전략.
@@ -1865,3 +1927,5 @@ WebView2의 찾기 API(`CoreWebView2.Find`)를 기본 찾기 창 없이 쓰고, 
 - 2026-12-05: §17.33 리뷰 MEDIUM 반영 — 큰 파일 작업을 STA 스레드에서(`RunFileWork`·`StaWorker`·작업 중 막기), 휴지통 보내기를 `ShellRecycleBin`(영구 삭제 경고), 잡아 둔 경로 따라가기. §17.31 정규식 시간 초과 알리기·모두 바꾸기 중단.
 - 2026-12-05: §17.11·§17.12 코드 리뷰 반영 — 찾기: 표시 중 다시 찾기 실패를 표시 실패로 번지지 않게(HIGH), 시작 실패 뒤 다시 찾기, 요청 번호, 읽기 시작 때 옛 개수 지움. 목차: 본문 안에서 앵커 먼저 찾기, 다시 읽은 뒤 읽던 절 알림, 자동 링크·글자 없는 제목. LOW 6건 기록.
 - 2026-12-05: 트리 자동 스크롤 — 선택을 맞춘 뒤 앱이 한가해질 때 한 번 더 맞춘다(가상화 패널의 늦은 재측정이 고른 행을 화면 밖으로 밀던 간헐 결함, 05 11-8).
+- 2026-12-06: §17.34 알림 상자·코드 복사 단추·글자 수·편집 내용 백업(01 F-47~F-50), §12 상수 3개.
+- 2026-12-06: §17.34 성능 기준 반영 — 복사 단추 하나를 옮겨 쓰기(본문 DOM을 고치지 않음), 글자 수는 표시 뒤·한 번에 하나, 측정값. 리뷰 반영(종료 순서·대기 상한, 되살린 뒤 즉시 백업, Keep 실패 보존, 빈 세션 정리, innerText). §12 `RecoveryShutdownWait`.

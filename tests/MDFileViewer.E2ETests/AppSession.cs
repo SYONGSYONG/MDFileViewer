@@ -29,6 +29,12 @@ public sealed class AppSession : IDisposable
     /// </summary>
     public const string InstanceVariableName = "MDFILEVIEWER_E2E_INSTANCE";
 
+    /// <summary>
+    /// Debug 빌드 앱이 편집 내용 백업에 쓰는 폴더 변수(AppPaths.ResolveRecoveryFolder와 같은 글자, 01 F-50). 설정 파일 옆 `recovery`를 준다 —
+    /// 사용자의 실제 백업을 되살리자고 묻지 않고, 같은 설정을 쓰는 재시작 시험은 같은 백업을 본다.
+    /// </summary>
+    public const string RecoveryVariableName = "MDFILEVIEWER_E2E_RECOVERY";
+
     // E2E 전용 WebView2 데이터 폴더. 사용자가 켜 둔 설치본과 브라우저 프로세스를 나눠 쓰지 않게 한다 — 나눠 쓰면 테스트 앱에는
     // 자식 브라우저 프로세스가 없어 복구 E2E가 대상을 찾지 못했다(2026-11-21). 프로필을 매번 새로 만들지 않도록 실행마다 같은 폴더를 쓴다.
     private static readonly string WebViewDataFolder = Path.Combine(Path.GetTempPath(), "MDFileViewer.E2E", "WebView2");
@@ -91,6 +97,7 @@ public sealed class AppSession : IDisposable
             startInfo.Environment[SettingsVariableName] = Path.Combine(ownedSettingsFolder, "settings.json");
         }
 
+        UseRecoveryFolderBesideSettings(startInfo);
         DeclineShellReregistration(startInfo);
         var application = Application.Launch(startInfo);
         var automation = new UIA3Automation();
@@ -112,8 +119,24 @@ public sealed class AppSession : IDisposable
     /// 창을 기다리지 않고 앱을 실행한다 — 이미 열린 창에 요청을 넘기고 끝나는 실행(01 F-23)을 볼 때 쓴다. 설정 파일과 받는 창 이름은
     /// <paramref name="environment"/>로 먼저 띄운 세션과 같게 준다. 프로세스 정리는 호출자가 한다.
     /// </summary>
-    public static Process StartWithoutWindow(IReadOnlyList<string> arguments, IReadOnlyDictionary<string, string> environment) =>
-        Process.Start(CreateStartInfo(arguments, environment)) ?? throw new InvalidOperationException("앱 프로세스를 시작하지 못했습니다.");
+    public static Process StartWithoutWindow(IReadOnlyList<string> arguments, IReadOnlyDictionary<string, string> environment)
+    {
+        var startInfo = CreateStartInfo(arguments, environment);
+        UseRecoveryFolderBesideSettings(startInfo);
+        return Process.Start(startInfo) ?? throw new InvalidOperationException("앱 프로세스를 시작하지 못했습니다.");
+    }
+
+    private static void UseRecoveryFolderBesideSettings(ProcessStartInfo startInfo)
+    {
+        if (startInfo.Environment.TryGetValue(RecoveryVariableName, out var given) && given is { Length: > 0 })
+        {
+            return;
+        }
+
+        var settingsPath = startInfo.Environment[SettingsVariableName]
+            ?? throw new InvalidOperationException("설정 파일 경로 없이 앱을 띄우면 실제 편집 내용 백업 폴더를 쓰게 됩니다.");
+        startInfo.Environment[RecoveryVariableName] = Path.Combine(Path.GetDirectoryName(settingsPath)!, "recovery");
+    }
 
     /// <summary>
     /// 설정 파일이 아직 없으면 "탐색기 메뉴 다시 등록"을 이미 거절한 설정으로 만들어 둔다. 이 PC에 설치본이 탐색기 메뉴를 등록해 두면

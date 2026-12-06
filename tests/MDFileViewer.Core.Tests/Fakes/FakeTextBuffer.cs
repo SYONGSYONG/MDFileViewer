@@ -32,6 +32,9 @@ internal sealed class FakeTextBuffer(string text) : ITextBuffer
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
+    // 실행 취소 기록은 흉내 내지 않는다 — 변경 있음이 되는 것만 같다
+    public void SetTextAsEdit(string text) => Type(text);
+
     public void Type(string text)
     {
         _text = text;
