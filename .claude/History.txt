@@ -505,3 +505,8 @@ Q: "E2E 3개 실행해봐"
 A: DocumentPolishTests 3개 실행 → 글자 수·되살리기 통과, 복사 단추 실패. 원인은 테스트(구문 색상이 줄을 조각내 못 찾음, 클립보드 줄바꿈이 CRLF)였고,
    진단 화면에서 "복사됨"이 두 줄로 꺾이는 결함을 찾아 viewer.css에 white-space: nowrap(ViewerTemplateTests로 고정). 다시 실행해 3개 모두 통과,
    단위 테스트 1,663개 통과. 05-tasks 27-3·27-4 ✅, 27-1·27-2는 실제 화면 확인 남음.
+
+[2026-12-06 14:50]
+Q: "오늘 버전을 안올렸나?" → 1.6.0 준비, "이번엔 메인에 바로 푸시하자"
+A: Directory.Build.props 1.6.0, release-notes.md 1.6.0 절(F-47~F-50, 11-8 수정), README 버전 문단, docs/manual.md(알림 상자 문법·코드 복사 단추·
+   상태 표시줄 글자 수·비정상 종료 뒤 되살리기·recovery 폴더·릴리즈 노트 표), help.md §8 알림 상자 예시. 01 F-12, 05 Phase 28.
