@@ -429,6 +429,7 @@ public sealed partial class DocumentViewModel
         {
             var bodyHtml = await Task.Run(() => MarkdownRenderer.RenderBody(text, withSourceLines: true), token);
             await _viewer.ShowDocumentAsync(bodyHtml, tab.FilePath, token);
+            StartStatistics(text);
             var format = tab.Format ?? new TextFileFormat(TextEncodingKind.Utf8, LineEnding.CrLf);
             var metadata = tab.KnownMetadata ?? new FileMetadata(0, _timeProvider.GetUtcNow());
             ShowLoaded(tab.FilePath, new TextFileContent(text, format, tab.HasDecodingErrors), metadata, token.IsCancellationRequested);
@@ -502,6 +503,10 @@ public sealed partial class DocumentViewModel
             var text = buffer.GetText();
             var bodyHtml = await Task.Run(() => MarkdownRenderer.RenderBody(text, withSourceLines: true));
             await _viewer.UpdateBodyAsync(bodyHtml, CancellationToken.None);
+            if (ReferenceEquals(ActiveTab?.Buffer, buffer))
+            {
+                StartStatistics(text);
+            }
 
             // 그리는 사이 탭을 바꿨으면 화면은 다른 문서다 — 이 글의 색을 그 위에 입히지 않는다
             if (ActiveTab is { IsEditing: true } active && ReferenceEquals(active.Buffer, buffer) && State == DocumentState.Shown)

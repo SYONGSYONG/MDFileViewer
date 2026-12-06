@@ -56,6 +56,9 @@ public sealed class AvalonTextBuffer : ITextBuffer
         Document.UndoStack.MarkAsOriginalFile();
         Changed?.Invoke(this, EventArgs.Empty);
     }
+
+    // Text를 바꾸는 것은 AvalonEdit에서 전체를 바꾸는 편집 하나다 — 실행 취소 기록에 남아 Ctrl+Z로 파일 내용으로 돌아간다 (01 F-50)
+    public void SetTextAsEdit(string text) => Document.Text = text;
 }
 
 /// <summary><see cref="AvalonTextBuffer"/>를 만든다.</summary>

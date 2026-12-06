@@ -104,6 +104,18 @@ public static class AppConstants
     /// <summary>편집 미리보기를 다시 그리기 전에 입력이 멈추기를 기다리는 시간 (01 F-09).</summary>
     public static readonly TimeSpan PreviewDebounce = TimeSpan.FromMilliseconds(300);
 
+    /// <summary>읽는 시간 어림 — 1분에 읽는 글자 수(공백 제외) (01 F-49).</summary>
+    public const int ReadingCharactersPerMinute = 500;
+
+    /// <summary>마지막 입력 뒤 저장하지 않은 편집 내용을 백업하기까지 기다리는 시간 (01 F-50).</summary>
+    public static readonly TimeSpan RecoveryBackupDelay = TimeSpan.FromSeconds(2);
+
+    /// <summary>되살리기 대화상자에 이름을 적는 파일 수. 넘는 것은 "…외 n개"로 줄인다 (01 F-50).</summary>
+    public const int RecoveryListLimit = 5;
+
+    /// <summary>창을 닫을 때 편집 내용 백업 정리를 기다리는 상한 (01 F-50). 넘으면 기다리지 않고 닫는다.</summary>
+    public static readonly TimeSpan RecoveryShutdownWait = TimeSpan.FromSeconds(3);
+
     /// <summary>
     /// 폴더·문서 변경 알림을 모았다가 다시 읽기까지 기다리는 시간 (01 F-18). 압축 풀기·Git 체크아웃처럼 변경이 한꺼번에 몰려도 한 번만 읽는다.
     /// </summary>

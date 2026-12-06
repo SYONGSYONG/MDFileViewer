@@ -64,6 +64,8 @@ public static class UiText
     public const string ExternalOverwriteFormat = "{0}을(를) 다른 프로그램이 바꿨습니다. 덮어쓰면 그 변경이 사라집니다. 덮어쓸까요?";
     public const string ExternalOverwriteConfirm = "덮어쓰기";
     public const string CursorPositionFormat = "줄 {0}, 열 {1}";
+    public const string StatisticsFormat = "글자 {0}자 · 약 {1}분";
+    public const string StatisticsUnderMinuteFormat = "글자 {0}자 · 1분 미만";
 
     public const string LargeFileTitle = "큰 파일 열기";
     public const string LargeFileMessageFormat = "파일이 큽니다({0:0.0}MB). 여는 데 시간이 걸릴 수 있습니다. 열까요?";
@@ -321,6 +323,15 @@ public static class UiText
     public const string FileAssociationUnregistered = "md 파일 연결을 해제했습니다.";
     public const string FileAssociationChangeFailed = "md 파일 연결을 바꾸지 못했습니다.";
     public const string LaterButton = "나중에";
+
+    // 편집 내용 되살리기 (01 F-50, 03 §10.2·§10.3)
+    public const string RecoveryTitle = "편집 내용 되살리기";
+    public const string RecoveryQuestionFormat = "지난번에 저장하지 않은 편집 내용이 {0}개 남아 있습니다.\n\n{1}\n\n되살릴까요?";
+    public const string RecoveryMoreFormat = "…외 {0}개";
+    public const string RestoreButton = "되살리기";
+    public const string DiscardButton = "버리기";
+    public const string RecoveryRestoredFormat = "편집 내용 {0}개를 되살렸습니다 — 확인한 뒤 저장하세요";
+    public const string RecoveryKeptFormat = "원래 파일이 없어 되살리지 못한 편집 {0}개를 이 폴더에 md 파일로 옮겨 두었습니다: {1}";
 
     public const string WebViewRuntimeMissingTitle = "WebView2 Runtime 필요";
     public const string WebViewRuntimeMissingMessage = "문서를 표시하려면 Microsoft Edge WebView2 Runtime이 필요합니다.";

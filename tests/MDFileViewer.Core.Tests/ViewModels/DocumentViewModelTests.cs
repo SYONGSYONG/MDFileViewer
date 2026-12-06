@@ -68,6 +68,55 @@ public sealed class DocumentViewModelTests
     }
 
     [Fact]
+    public async Task OpenAsync_ShowsCharacterCountAndReadingTime()
+    {
+        // Arrange — 01 F-49: "# 안내\n본문"의 보이는 글자는 "안내본문" 4자
+        var document = CreateDocument();
+        Assert.Null(document.StatisticsText);
+
+        // Act — 문서를 보여 준 뒤 뒤에서 센다(표시를 늦추지 않게)
+        await document.OpenAsync(Path1);
+        await document.PendingStatistics;
+
+        // Assert
+        Assert.Equal("글자 4자 · 1분 미만", document.StatisticsText);
+    }
+
+    [Fact]
+    public async Task OpenAsync_NextDocument_ShowsItsOwnCountNotTheEarlierOne()
+    {
+        // Arrange — 앞 문서의 늦게 끝난 세기가 다음 문서의 값을 덮지 않는다
+        _codec.SetFile(Path2, "# 다른 문서 둘");
+        var document = CreateDocument();
+        await document.OpenAsync(Path1);
+        var earlier = document.PendingStatistics;
+
+        // Act
+        await document.OpenAsync(Path2);
+        await Task.WhenAll(earlier, document.PendingStatistics);
+
+        // Assert — "다른문서둘" 5자 (앞 문서는 4자)
+        Assert.Equal(Path2, document.FilePath);
+        Assert.Equal("글자 5자 · 1분 미만", document.StatisticsText);
+    }
+
+    [Fact]
+    public async Task OpenAsync_ReadFailureAfterShown_HidesStatistics()
+    {
+        // Arrange
+        var document = CreateDocument();
+        await document.OpenAsync(Path1);
+        _codec.SetFailure(Path2, new FileNotFoundException());
+
+        // Act
+        await document.OpenAsync(Path2);
+
+        // Assert — 보이는 문서가 없으면 센 값도 없다
+        Assert.False(document.IsDocumentVisible);
+        Assert.Null(document.StatisticsText);
+    }
+
+    [Fact]
     public async Task OpenAsync_WithAnchor_ScrollsAfterShowing()
     {
         // Arrange

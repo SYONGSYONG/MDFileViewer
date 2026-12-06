@@ -39,6 +39,9 @@ public sealed partial class DocumentViewModel : ObservableObject
     // 마지막 열기를 사용자가 큰 파일 확인에서 취소했다(탭이 이전 문서를 보여 주지 않게 할 때 쓴다)
     private bool _lastOpenDeclined;
     private bool _isDocumentVisible;
+    private TextStatistics? _statistics;
+    private long _statisticsVersion;
+    private string? _queuedStatisticsText;
     private string? _filePath;
     private TextFileContent? _content;
     private FileMetadata? _metadata;
@@ -99,7 +102,29 @@ public sealed partial class DocumentViewModel : ObservableObject
     public bool IsDocumentVisible
     {
         get => _isDocumentVisible;
-        private set => SetProperty(ref _isDocumentVisible, value);
+        private set
+        {
+            if (SetProperty(ref _isDocumentVisible, value))
+            {
+                OnPropertyChanged(nameof(StatisticsText));
+            }
+        }
+    }
+
+    /// <summary>보이는 문서의 글자 수·읽는 시간 (01 F-49). 문서가 보이지 않으면 <c>null</c>.</summary>
+    public string? StatisticsText => IsDocumentVisible ? _statistics?.Format() : null;
+
+    /// <summary>지금 보이는 글의 글자 수. 편집 미리보기를 다시 그릴 때 바뀐다.</summary>
+    private TextStatistics? Statistics
+    {
+        set
+        {
+            if (_statistics != value)
+            {
+                _statistics = value;
+                OnPropertyChanged(nameof(StatisticsText));
+            }
+        }
     }
 
     /// <summary>지금 보여 주는 문서의 경로. 보여 주는 문서가 없으면 <c>null</c>. 링크는 이 경로 기준으로 푼다.</summary>
@@ -210,6 +235,7 @@ public sealed partial class DocumentViewModel : ObservableObject
             var (content, bodyHtml) = await ReadAndRenderAsync(path, token);
             isDisplaying = true;
             await _viewer.ShowDocumentAsync(bodyHtml, path, token);
+            StartStatistics(content.Text);
 
             // 표시가 끝났으면 화면에는 이 문서가 있다. 그사이 새 요청에 밀렸더라도 경로·상태 표시줄은 화면을 따라야 한다.
             var isSuperseded = token.IsCancellationRequested;
@@ -267,6 +293,7 @@ public sealed partial class DocumentViewModel : ObservableObject
             var (content, bodyHtml) = await ReadAndRenderAsync(path, token);
             isDisplaying = true;
             await _viewer.UpdateBodyAsync(bodyHtml, token);
+            StartStatistics(content.Text);
             ShowLoaded(path, content, metadata, isSuperseded: token.IsCancellationRequested);
             if (!token.IsCancellationRequested)
             {
@@ -380,6 +407,54 @@ public sealed partial class DocumentViewModel : ObservableObject
         var content = await _codec.ReadAsync(path, token);
         var bodyHtml = await Task.Run(() => MarkdownRenderer.RenderBody(content.Text, withSourceLines: true), token);
         return (content, bodyHtml);
+    }
+
+    /// <summary>가장 최근에 시작한 글자 세기. 테스트가 끝나기를 기다릴 때 쓴다.</summary>
+    internal Task PendingStatistics { get; private set; } = Task.CompletedTask;
+
+    /// <summary>
+    /// 글자 수(01 F-49)는 문서를 보여 준 뒤 뒤에서 센다 — 문서를 한 번 더 해석하므로(98KB 문서 약 24ms), 그리기 전에 세면 그만큼 문서가
+    /// 늦게 뜬다(02 §17.34). 한 번에 하나만 센다: 세는 동안 새 글이 오면 그 글만 기억했다가 끝난 뒤 한 번 더 센다(편집 중 입력마다 겹치지 않게).
+    /// </summary>
+    private void StartStatistics(string text)
+    {
+        _statisticsVersion++;
+        if (_queuedStatisticsText is not null || !PendingStatistics.IsCompleted)
+        {
+            _queuedStatisticsText = text;
+            return;
+        }
+
+        PendingStatistics = MeasureStatisticsAsync(text);
+    }
+
+    private async Task MeasureStatisticsAsync(string text)
+    {
+        for (var next = text; next is not null; next = TakeQueuedStatisticsText())
+        {
+            var version = _statisticsVersion;
+            try
+            {
+                var statistics = await Task.Run(() => TextStatistics.Measure(next));
+
+                // 세는 사이 다른 글을 보여 줬으면 이 결과는 그 글의 것이 아니다
+                if (version == _statisticsVersion)
+                {
+                    Statistics = statistics;
+                }
+            }
+            catch (Exception exception)
+            {
+                _logger.Warn("글자 수를 세지 못했습니다.", exception);
+            }
+        }
+    }
+
+    private string? TakeQueuedStatisticsText()
+    {
+        var queued = _queuedStatisticsText;
+        _queuedStatisticsText = null;
+        return queued;
     }
 
     /// <param name="isSuperseded">

@@ -69,6 +69,9 @@ public static class MarkdownRenderer
         return ToBodyHtml(document, CodeHighlighter.TryGetCached, withSourceLines);
     }
 
+    /// <summary>문서에서 보이는 글자만 꺼낸다(글자 수 세기, 01 F-49). 표시와 같은 파이프라인이라 front matter는 빠진다.</summary>
+    internal static string ToPlainText(string markdown) => Markdown.ToPlainText(markdown, Pipeline);
+
     /// <summary>
     /// 예열에 쓰는 견본. 흔한 문법(제목·강조·링크·목록·체크 목록·표·코드 블록·인용·원시 HTML)을 한 번씩 지나가게 한다.
     /// 표 칸의 하이픈 단어는 줄 바꿈 방지 정규식까지 돌게 하려고 넣었다.

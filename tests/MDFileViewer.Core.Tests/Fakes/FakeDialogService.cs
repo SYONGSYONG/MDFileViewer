@@ -81,4 +81,15 @@ internal sealed class FakeDialogService : IDialogService
         ConvertQuestions.Add(fileName);
         return ConvertToUtf8Result;
     }
+
+    /// <summary>되살리기 대화상자의 답 (01 F-50).</summary>
+    public RecoveryChoice RecoveryChoice { get; set; } = RecoveryChoice.Later;
+
+    public List<IReadOnlyList<string>> RecoveryQuestions { get; } = [];
+
+    public RecoveryChoice AskRecovery(IReadOnlyList<string> fileNames)
+    {
+        RecoveryQuestions.Add(fileNames);
+        return RecoveryChoice;
+    }
 }

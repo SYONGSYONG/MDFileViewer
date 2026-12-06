@@ -157,6 +157,9 @@ public partial class App : Application
         await Task.WhenAll(viewerReady, initialized);
         _ = PrepareFirstDocumentAsync(viewer, viewModel.CurrentFolderPath);
 
+        // 지난 실행이 남긴 편집 내용을 되살린다(01 F-50). 넘겨받은 요청보다 먼저 — 넘겨받은 파일이 마지막에 열려 활성 탭이 되게
+        await viewModel.OfferRecoveryAsync();
+
         // 시작 인수를 다 연 뒤에 넘겨받은 요청을 연다 — 순서가 바뀌면 지난 탭 복원이나 시작 파일이 넘겨받은 파일을 덮는다
         _mainWindowReady.TrySetResult((window, viewModel));
         OfferShellReregistration(window);
@@ -219,6 +222,8 @@ public partial class App : Application
             FitWindowToMonitor(window);
             systemTheme.Attach(window);
         };
+        // 저장 여부를 다 물은 뒤다 — 남은 백업은 버린 편집의 것이다(01 F-50). 설정 저장보다 먼저 — 그쪽이 실패해도 정리되게(예외를 내지 않는다)
+        window.CloseConfirmed += (_, _) => viewModel.EndRecoverySession();
         window.CloseConfirmed += (_, _) => SaveSettings(window, viewModel);
         window.Closed += (_, _) => StopReceivingOpenRequests();
 
@@ -265,6 +270,7 @@ public partial class App : Application
             RunFileWork = StaWorker.RunAsync,
             RecentDocuments = new RecentList(_settings.Recent.Documents, AppConstants.RecentDocumentsCapacity),
             RecentFolders = new RecentList(_settings.Recent.Folders, AppConstants.RecentFoldersCapacity),
+            Recovery = new RecoveryStore(AppPaths.RecoveryFolder, timeProvider),
         };
         return new MainViewModel(tree, document, viewer, services) { Theme = new ThemeViewModel(systemTheme, _settings.Theme) };
     }

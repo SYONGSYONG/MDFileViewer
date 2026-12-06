@@ -276,6 +276,35 @@ public sealed class MarkdownRendererTests
         Assert.Contains("&lt;b&gt;", html, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("NOTE", "note")]
+    [InlineData("TIP", "tip")]
+    [InlineData("IMPORTANT", "important")]
+    [InlineData("WARNING", "warning")]
+    [InlineData("caution", "caution")]
+    public void RenderBody_GitHubAlert_RendersAlertBoxOfThatKind(string marker, string kind)
+    {
+        // Act — 01 F-47: viewer.css가 이 클래스에 색을 입힌다
+        var html = MarkdownRenderer.RenderBody($"> [!{marker}]\n> 본문\n");
+
+        // Assert
+        Assert.Contains($"class=\"markdown-alert markdown-alert-{kind}\"", html, StringComparison.Ordinal);
+        Assert.Contains("class=\"markdown-alert-title\"", html, StringComparison.Ordinal);
+        Assert.Contains("<svg", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("<blockquote", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void RenderBody_UnknownAlertKind_HasNoTitle()
+    {
+        // Act — Markdig는 모르는 종류도 알림 상자로 내되 제목을 붙이지 않는다. viewer.css가 인용 막대 색으로 보여 준다(03 §6.3)
+        var html = MarkdownRenderer.RenderBody("> [!FOO]\n> 본문\n");
+
+        // Assert
+        Assert.Contains("markdown-alert-foo", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("markdown-alert-title", html, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void RenderBody_Null_Throws()
     {

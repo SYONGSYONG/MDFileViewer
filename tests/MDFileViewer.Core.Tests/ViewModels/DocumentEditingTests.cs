@@ -72,6 +72,39 @@ public sealed class DocumentEditingTests
     }
 
     [Fact]
+    public async Task Typing_UpdatesStatisticsWithPreview()
+    {
+        // Arrange — 01 F-49: 편집 모드에서는 미리보기를 다시 그릴 때 함께 센다
+        var (document, tab) = await OpenAsync(Guide);
+        document.BeginEdit();
+        var buffer = (FakeTextBuffer)tab.Buffer!;
+        await document.PendingStatistics;
+        Assert.Equal("글자 2자 · 1분 미만", document.StatisticsText);
+
+        // Act
+        buffer.Type("# 안내\n\n" + new string('가', 600));
+        _time.Advance(AppConstants.PreviewDebounce);
+        await document.PendingPreview;
+        await document.PendingStatistics;
+
+        // Assert
+        Assert.Equal("글자 602자 · 약 2분", document.StatisticsText);
+    }
+
+    [Fact]
+    public async Task Clear_HidesStatistics()
+    {
+        // Arrange
+        var (document, _) = await OpenAsync(Guide);
+
+        // Act
+        document.Clear();
+
+        // Assert
+        Assert.Null(document.StatisticsText);
+    }
+
+    [Fact]
     public async Task Save_WritesBufferWithOriginalFormatAndClearsDirty()
     {
         // Arrange

@@ -468,3 +468,40 @@ Q: 11-8 간헐 실패 원인 조사 (화면 잠금은 사용자가 풀고, 테�
 A: 임시 진단 로그로 원인 확인 — 형제 1,400개 폴더에서 트리가 고른 행을 맞춘 직후 VirtualizingStackPanel.InitializeViewport가 늦게 다시 재며 스크롤을 맨 아래로 옮김.
    수정: src/MDFileViewer/Views/MainWindow.xaml.cs — 선택을 맞춘 뒤 ApplicationIdle에서 한 번 더 맞춤. CrowdedFolderTests 8번 통과, E2E 전체 70/71(SingleInstance 1개 간헐, 단독 3번 통과).
    문서: 02 §7.1, 05 11-8 ✅. 진단 코드는 지움.
+
+[2026-12-05 22:55]
+Q: 태스크에 남은 것 중 할 수 있는 것 모두 (15-3 시도, 12-3·14-4 시간 측정, 설치본 창은 닫아도 됨)
+A: 15-3 — TreeViewNavigator.MeasureRowHeight가 0이 되는 원인(뿌리 [즐겨찾기, 내 PC] 중 0번이 가상화로 지워짐)을 고친 판을 레포 밖 사본으로 전후 비교.
+   고치면 넘겨받은 파일의 트리 맞추기가 0.48~0.55초 → 1.15~1.24초로 늘어 되돌림(코드 변경 없음). .claude/05-tasks.md 15-3에 기록.
+   12-3·14-4 — 설치본 창을 닫고 settings.json 백업, 측정 스크립트 준비. 화면이 잠겨 화면 캡처가 막혀 측정은 하지 못함(설정 파일은 백업에서 되돌림, 해시 같음).
+
+[2026-12-06 00:15]
+Q: 성능 향상 후보 찾기 (가볍고 빠르게) → 1 ReadyToRun, 2 WebView2 일찍 준비 선택
+A: 후보 조사(발행 설정·설치 폴더 크기·기동 순서) 뒤 .claude/05-tasks.md에 Phase 26 추가.
+   26-1·26-2: 같은 소스 폴더 발행본으로 기준값과 ReadyToRun 비교 — 차이 없음(PC가 바쁨, 백신 ASDSvc), 레포에 넣지 않음.
+   넘기는 두 번째 프로세스는 시간 대부분이 App 생성자 앞(런타임·어셈블리 적재)에서 듦. 측정 뒤 settings.json 백업에서 되돌림.
+
+[2026-12-06 00:40]
+Q: 기능 보완/추가할 만한 것 찾기
+A: 01 F-01~F-46·§8 후속 후보와 코드(UiText, AppSettings, viewer.js/css, MarkdownRenderer)를 대조해 후보 정리(코드 변경 없음).
+   확인: Markdig 1.6 UseAdvancedExtensions가 GitHub 알림(> [!NOTE])을 markdown-alert div로 내보내지만 viewer.css에 스타일이 없음,
+   수식은 \(x^2\) 글자로 남음(레포 밖 스크래치 콘솔로 확인). 코드 복사 단추·글자 수·자동 저장/복구·그림 크게 보기는 없음.
+
+[2026-12-06 06:10]
+Q: 기능 보완 후보 1~4 모두 진행 (알림 상자, 코드 복사 단추, 글자 수·읽는 시간, 편집 내용 자동 백업·되살리기)
+A: 01 F-47~F-50, 02 §17.34·§12, 03 §6.3·§6.4·§10, 05 Phase 27 추가 후 구현.
+   viewer.css(알림 상자·복사 단추), viewer.js(addCopyButtons·unwrapCodeBlocks·copyText), Core TextStatistics·RecoveryStore·RecoveryMessages·
+   MainViewModel.Recovery, ITextBuffer.SetTextAsEdit, IDialogService.AskRecovery, App 연결(AppPaths.RecoveryFolder, 닫을 때 EndRecoverySession).
+   단위 테스트 전체 1,657개 통과. E2E DocumentPolishTests 3개 작성(실행은 사용자 확인 대기). 커밋 안 함.
+
+[2026-12-06 07:00]
+Q: "가장 중요한건 기능을 추가한다고 느려져선 안돼"
+A: Phase 27을 성능 기준으로 다시 봄. 글자 수: 그리기 전에 세던 것을 표시 뒤 백그라운드·한 번에 하나로(98KB 문서 세기 23.8ms가 표시 경로에서 빠짐).
+   복사 단추: 블록마다 감싸던 DOM 작업을 없애고 단추 하나를 옮겨 쓰기(viewer.js·css). csharp-reviewer MEDIUM 반영(RecoveryStore 종료 순서·빈 세션 정리,
+   MainViewModel.Recovery 즉시 백업·Keep 실패 보존·닫기 대기 상한). 01·02·03·05 갱신, 메모리에 성능 기준 기록. 단위 테스트 1,663개 통과. E2E 미실행.
+
+[2026-12-06 08:10]
+Q: "E2E 3개 실행해봐"
+A: DocumentPolishTests 3개 실행 → 글자 수·되살리기 통과, 복사 단추 실패. 원인은 테스트(구문 색상이 줄을 조각내 못 찾음, 클립보드 줄바꿈이 CRLF)였고,
+   진단 화면에서 "복사됨"이 두 줄로 꺾이는 결함을 찾아 viewer.css에 white-space: nowrap(ViewerTemplateTests로 고정). 다시 실행해 3개 모두 통과,
+   단위 테스트 1,663개 통과. 05-tasks 27-3·27-4 ✅, 27-1·27-2는 실제 화면 확인 남음.

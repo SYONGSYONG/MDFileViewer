@@ -54,6 +54,27 @@
   var getInnerHtml = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML').get;
   var createTreeWalker = Document.prototype.createTreeWalker;
 
+  // 코드 복사 단추 (01 F-48, 03 §6.4). 단추는 하나만 만들어 본문 밖에 두고, 마우스가 올라간 코드 블록 위로 옮긴다 —
+  // 블록마다 단추를 붙이면 본문을 넣을 때마다(편집 미리보기는 입력마다) 모든 블록의 DOM을 고쳐 표시가 느려진다.
+  // 클래스 이름은 viewer.css와 같아야 한다. 단추 글자는 CSS가 data-label로 그린다(문서 글자에 섞이지 않게)
+  var COPY_BUTTON_CLASS = 'copy-code';
+  var COPY_LABEL = '복사';
+  var COPY_DONE_LABEL = '복사됨';
+  var COPY_FAILED_LABEL = '복사하지 못함';
+  var COPY_ARIA_LABEL = '코드 복사';
+  var COPY_FEEDBACK_MS = 1500;
+  var COPY_INSET_PX = 6;
+  var copyButton = null;    // 처음 코드 블록에 마우스를 올릴 때 만든다
+  var copyTarget = null;    // 단추가 지금 붙어 있는 pre
+  var copyFeedback = 0;     // "복사됨" 표시를 되돌리는 타이머
+  var bodyOf = Object.getOwnPropertyDescriptor(Document.prototype, 'body').get;
+  var containsNode = Node.prototype.contains;
+  var nodeTypeOf = Object.getOwnPropertyDescriptor(Node.prototype, 'nodeType').get;
+  var innerTextOf = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'innerText').get;
+  var execCommand = Document.prototype.execCommand;
+  var selectText = HTMLTextAreaElement.prototype.select;
+  var setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+
   var library = null;        // 불러온 mermaid
   var libraryLoading = null; // 불러오는 중인 Promise
   var cache = new Map();     // 테마 + 원문 → SVG
@@ -282,6 +303,115 @@
     return getInnerHtml.call(clone);
   }
 
+  function ensureCopyButton() {
+    if (copyButton) {
+      return copyButton;
+    }
+
+    copyButton = createElement.call(doc, 'button');
+    setAttribute.call(copyButton, 'type', 'button');
+    setClassName.call(copyButton, COPY_BUTTON_CLASS);
+    setAttribute.call(copyButton, 'data-label', COPY_LABEL);
+    setAttribute.call(copyButton, 'aria-label', COPY_ARIA_LABEL);
+    appendChild.call(bodyOf.call(doc), copyButton);
+    return copyButton;
+  }
+
+  // 마우스가 지나는 요소에서 코드 블록을 찾는다. Mermaid 원문 블록(그림이 되기 전·그리지 못한 것)은 대상이 아니다
+  function codeBlockAt(target) {
+    var content = getElementById.call(doc, CONTENT_ID);
+    if (!content || !(target instanceof Node) || nodeTypeOf.call(target) !== Node.ELEMENT_NODE) {
+      return null;
+    }
+
+    var pre = closest.call(target, 'pre');
+    if (!pre || !containsNode.call(content, pre) || querySelectorAll.call(pre, ':scope > code.language-mermaid').length > 0) {
+      return null;
+    }
+
+    return pre;
+  }
+
+  function showCopyButton(pre) {
+    var button = ensureCopyButton();
+    if (copyTarget !== pre && !copyFeedback) {
+      setAttribute.call(button, 'data-label', COPY_LABEL);
+    }
+
+    copyTarget = pre;
+    var rect = getRect.call(pre);
+    var top = rect.top + window.scrollY + COPY_INSET_PX;
+    var right = rect.right + window.scrollX - COPY_INSET_PX;
+    setAttribute.call(button, 'style', 'top:' + top + 'px;left:' + right + 'px');
+    setAttribute.call(button, 'data-visible', '');
+  }
+
+  function hideCopyButton() {
+    copyTarget = null;
+    if (copyButton) {
+      removeAttribute.call(copyButton, 'data-visible');
+    }
+  }
+
+  function onCopyHover(event) {
+    var target = event.target;
+    if (copyButton && target === copyButton) {
+      return;
+    }
+
+    var pre = codeBlockAt(target);
+    if (pre) {
+      showCopyButton(pre);
+    } else if (copyTarget) {
+      hideCopyButton();
+    }
+  }
+
+  // 클립보드 API가 안 되면(포커스·권한) 숨긴 입력란을 골라 복사 명령으로 한 번 더 한다
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (error) {
+      var area = createElement.call(doc, 'textarea');
+      setValue.call(area, text);
+      setAttribute.call(area, 'style', 'position:fixed;left:-9999px;top:0;opacity:0');
+      appendChild.call(rootElement, area);
+      try {
+        selectText.call(area);
+        return execCommand.call(doc, 'copy') === true;
+      } catch (fallbackError) {
+        return false;
+      } finally {
+        removeElement.call(area);
+      }
+    }
+  }
+
+  // 보이는 글자(innerText)를 복사한다 — 문서가 CSS로 숨긴 글자가 클립보드에 몰래 섞이지 않게. 끝 줄바꿈 하나는 뺀다
+  async function onCopyClick(event) {
+    if (!copyButton || event.target !== copyButton || !copyTarget) {
+      return;
+    }
+
+    event.preventDefault();
+    var code = querySelectorAll.call(copyTarget, ':scope > code');
+    var text = innerTextOf.call(code.length > 0 ? code[0] : copyTarget);
+    if (text.length > 0 && text.charAt(text.length - 1) === '\n') {
+      text = text.substring(0, text.length - 1);
+    }
+
+    var copied = await copyText(text);
+    setAttribute.call(copyButton, 'data-label', copied ? COPY_DONE_LABEL : COPY_FAILED_LABEL);
+    setAttribute.call(copyButton, 'data-state', copied ? 'done' : 'failed');
+    clearTimeout(copyFeedback);
+    copyFeedback = setTimeout(function () {
+      copyFeedback = 0;
+      setAttribute.call(copyButton, 'data-label', COPY_LABEL);
+      removeAttribute.call(copyButton, 'data-state');
+    }, COPY_FEEDBACK_MS);
+  }
+
   // 원본의 line번 줄(1부터)이 든 블록을 화면 가운데쯤에 보여 준다 (01 F-35, 02 §17.25). 줄 번호가 line 이하인 블록 중 가장 큰 것이
   // 그 줄이 든 블록이다 — 문서 순서대로 커진다고 가정하지 않는다(각주는 정의가 어디 있든 문서 끝에 그려진다).
   // 그런 블록이 없으면 비율로 스크롤한다.
@@ -432,6 +562,9 @@
       return;
     }
 
+    // 본문이나 테마가 바뀌었다 — 단추가 붙어 있던 블록은 없어졌거나 자리가 바뀌었다
+    hideCopyButton();
+
     var theme = currentTheme();
     var targets = collectTargets(content);
     var pending = [];
@@ -474,6 +607,12 @@
 
   listen.call(window, 'mousedown', onHistoryButton, true);
   listen.call(window, 'mouseup', onHistoryButton, true);
+  listen.call(window, 'click', onCopyClick, true);
+  listen.call(window, 'mouseover', onCopyHover, { capture: true, passive: true });
+  listen.call(window, 'resize', hideCopyButton, { passive: true });
+
+  // 마우스가 문서 영역 밖으로 나가면 숨긴다(나갈 때는 mouseover가 오지 않는다)
+  listen.call(rootElement, 'mouseleave', hideCopyButton, { passive: true });
 
   // 본문의 이름 있는 요소(<img name="mdfv">)가 덮지 못하게 바꿀 수 없는 속성으로 둔다
   Object.defineProperty(window, 'mdfv', {
