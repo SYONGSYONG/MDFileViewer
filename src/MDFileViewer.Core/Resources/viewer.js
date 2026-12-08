@@ -86,6 +86,23 @@
   var setImageSrc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src').set;
   var setImageAlt = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'alt').set;
   var getImageAlt = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'alt').get;
+  var naturalHeightOf = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'naturalHeight').get;
+  var setPointerCapture = Element.prototype.setPointerCapture;
+
+  // 크게 보기의 확대·축소 (01 F-53, 2026-12-08 사용자 결정 — 휠 + 끌기). 그림은 원래 크기로 두고 transform으로만 그린다 — 다시 배치하지 않아 가볍다
+  var ZOOM_PADDING_PX = 24;      // 화면 맞춤 때 사방 여백(viewer.css의 03 §6.5와 같다)
+  var ZOOM_STEP = 1.2;           // 휠 한 칸의 배율
+  var WHEEL_NOTCH = 100;         // 마우스 휠 한 칸의 deltaY(픽셀 단위). 터치패드는 잘게 여러 번 오므로 굴린 양에 비례해 바꾼다
+  var ZOOM_MIN_OF_FIT = 0.25;    // 가장 작게: 화면 맞춤의 1/4
+  var ZOOM_MAX_OF_LARGER = 8;    // 가장 크게: 화면 맞춤과 원래 크기 중 큰 쪽의 8배
+  var ZOOM_DRAG_THRESHOLD_PX = 4; // 이만큼 넘게 움직여야 끌기다 — 그 뒤의 클릭은 닫기로 보지 않는다
+  var zoomWidth = 0;        // 그림의 원래 크기
+  var zoomHeight = 0;
+  var zoomScale = 1;
+  var zoomX = 0;            // 그림 왼쪽 위의 화면 위치
+  var zoomY = 0;
+  var zoomDrag = null;      // 끄는 중: { pointerId, startX, startY, originX, originY }
+  var zoomDragMoved = false;
 
   var library = null;        // 불러온 mermaid
   var libraryLoading = null; // 불러오는 중인 Promise
@@ -432,35 +449,149 @@
     zoomOverlay = createElement.call(doc, 'div');
     setClassName.call(zoomOverlay, ZOOM_CLASS);
     zoomImage = createElement.call(doc, 'img');
+    setAttribute.call(zoomImage, 'draggable', 'false');
     appendChild.call(zoomOverlay, zoomImage);
     appendChild.call(bodyOf.call(doc), zoomOverlay);
-
-    // 크게 보는 동안 휠로 뒤 문서가 스크롤되지 않게 한다(Ctrl+휠 줌은 앱이 받는다)
-    listen.call(zoomOverlay, 'wheel', function (event) {
-      if (!event.ctrlKey) {
-        event.preventDefault();
-      }
-    }, { passive: false });
+    listen.call(zoomOverlay, 'wheel', onZoomWheel, { passive: false });
+    listen.call(zoomImage, 'pointerdown', onZoomPointerDown);
+    listen.call(zoomImage, 'pointermove', onZoomPointerMove);
+    listen.call(zoomImage, 'pointerup', onZoomPointerEnd);
+    listen.call(zoomImage, 'pointercancel', onZoomPointerEnd);
+    listen.call(zoomImage, 'dblclick', onZoomDoubleClick);
     return zoomOverlay;
+  }
+
+  function isZoomVisible() {
+    return zoomOverlay !== null && getAttribute.call(zoomOverlay, 'data-visible') !== null;
   }
 
   function hideImageZoom() {
     if (zoomOverlay) {
       removeAttribute.call(zoomOverlay, 'data-visible');
+      removeAttribute.call(zoomOverlay, 'data-dragging');
+      zoomDrag = null;
 
       // 빈 주소를 넣으면 문서 위치를 읽으러 간다 — 속성을 지운다
       removeAttribute.call(zoomImage, 'src');
     }
   }
 
+  function drawZoom() {
+    setAttribute.call(zoomImage, 'style', 'width:' + zoomWidth + 'px;height:' + zoomHeight + 'px;transform:translate('
+      + zoomX + 'px,' + zoomY + 'px) scale(' + zoomScale + ')');
+  }
+
+  function fitScale() {
+    var width = Math.max(1, window.innerWidth - 2 * ZOOM_PADDING_PX);
+    var height = Math.max(1, window.innerHeight - 2 * ZOOM_PADDING_PX);
+    return Math.min(width / zoomWidth, height / zoomHeight);
+  }
+
+  // 그 배율로 화면 가운데에 둔다
+  function centerZoom(scale) {
+    zoomScale = scale;
+    zoomX = (window.innerWidth - zoomWidth * scale) / 2;
+    zoomY = (window.innerHeight - zoomHeight * scale) / 2;
+    drawZoom();
+  }
+
+  // 화면의 점(pointX, pointY)이 그림의 같은 곳에 머물게 배율을 바꾼다
+  function zoomAt(scale, pointX, pointY) {
+    var fit = fitScale();
+    var bounded = Math.min(Math.max(scale, fit * ZOOM_MIN_OF_FIT), Math.max(fit, 1) * ZOOM_MAX_OF_LARGER);
+    zoomX = pointX - (pointX - zoomX) * (bounded / zoomScale);
+    zoomY = pointY - (pointY - zoomY) * (bounded / zoomScale);
+    zoomScale = bounded;
+    drawZoom();
+  }
+
+  // 휠: 포인터 자리를 중심으로 한 칸에 ZOOM_STEP배. 뒤 문서는 스크롤되지 않게 막는다
+  function onZoomWheel(event) {
+    // Ctrl+휠은 앱 줌(01 F-06)이다 — 크게 보기 확대로 가로채지 않는다
+    if (event.ctrlKey) {
+      return;
+    }
+
+    event.preventDefault();
+    if (event.deltaY !== 0) {
+      // 줄·쪽 단위로 오는 휠은 한 칸으로 본다
+      var notches = event.deltaMode === 0 ? event.deltaY / WHEEL_NOTCH : Math.sign(event.deltaY);
+      zoomAt(zoomScale * Math.pow(ZOOM_STEP, -notches), event.clientX, event.clientY);
+    }
+  }
+
+  function onZoomPointerDown(event) {
+    if (event.button !== 0) {
+      return;
+    }
+
+    event.preventDefault();
+    zoomDragMoved = false;
+    zoomDrag = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, originX: zoomX, originY: zoomY };
+    setPointerCapture.call(zoomImage, event.pointerId);
+    setAttribute.call(zoomOverlay, 'data-dragging', '');
+  }
+
+  function onZoomPointerMove(event) {
+    if (!zoomDrag || event.pointerId !== zoomDrag.pointerId) {
+      return;
+    }
+
+    var deltaX = event.clientX - zoomDrag.startX;
+    var deltaY = event.clientY - zoomDrag.startY;
+    if (!zoomDragMoved && Math.abs(deltaX) <= ZOOM_DRAG_THRESHOLD_PX && Math.abs(deltaY) <= ZOOM_DRAG_THRESHOLD_PX) {
+      return;
+    }
+
+    zoomDragMoved = true;
+    zoomX = zoomDrag.originX + deltaX;
+    zoomY = zoomDrag.originY + deltaY;
+    drawZoom();
+  }
+
+  // 포인터 잡기는 버튼을 떼면 브라우저가 푼다
+  function onZoomPointerEnd(event) {
+    if (zoomDrag && event.pointerId === zoomDrag.pointerId) {
+      zoomDrag = null;
+      removeAttribute.call(zoomOverlay, 'data-dragging');
+
+      // 취소된 끌기 뒤에는 클릭이 오지 않는다 — 다음 바탕 클릭이 닫기로 먹히게 끌기 표시를 지운다
+      if (event.type === 'pointercancel') {
+        zoomDragMoved = false;
+      }
+    }
+  }
+
+  // 더블클릭: 화면 맞춤이면 원래 크기(누른 자리 중심), 아니면 화면 맞춤
+  function onZoomDoubleClick(event) {
+    event.preventDefault();
+    var fit = fitScale();
+    if (Math.abs(zoomScale - fit) < 1e-6) {
+      zoomAt(1, event.clientX, event.clientY);
+    } else {
+      centerZoom(fit);
+    }
+  }
+
+  function onZoomResize() {
+    if (isZoomVisible()) {
+      centerZoom(fitScale());
+    }
+  }
+
   // 본문의 그림을 누르면 크게 보인다. 링크 안의 그림은 링크가 먼저다. 읽지 못한 그림(깨진 그림)은 열지 않는다.
-  // 열려 있으면 어디를 누르든 닫는다
+  // 열려 있으면 바탕을 누를 때만 닫는다 — 그림 위 클릭과 끌기(끝난 자리가 바탕이어도)는 닫지 않는다 (2026-12-08 사용자 결정)
   function onImageClick(event) {
-    if (zoomOverlay && getAttribute.call(zoomOverlay, 'data-visible') !== null) {
-      // 닫는 클릭이다 — 뒤에 있는 다른 처리기(복사 단추 등)가 같은 클릭을 받지 않게 한다
+    if (isZoomVisible()) {
+      // 크게 보기의 클릭이다 — 뒤에 있는 다른 처리기(복사 단추 등)가 같은 클릭을 받지 않게 한다
       event.preventDefault();
       event.stopImmediatePropagation();
-      hideImageZoom();
+      var wasDrag = zoomDragMoved;
+      zoomDragMoved = false;
+      if (!wasDrag && event.target === zoomOverlay) {
+        hideImageZoom();
+      }
+
       return;
     }
 
@@ -474,13 +605,17 @@
 
     event.preventDefault();
     var overlay = ensureImageZoom();
+    zoomWidth = naturalWidthOf.call(target);
+    zoomHeight = Math.max(1, naturalHeightOf.call(target));
+    zoomDragMoved = false;
     setImageSrc.call(zoomImage, currentSrcOf.call(target));
     setImageAlt.call(zoomImage, getImageAlt.call(target));
+    centerZoom(fitScale());
     setAttribute.call(overlay, 'data-visible', '');
   }
 
   function onZoomKey(event) {
-    if (event.key === 'Escape' && zoomOverlay && getAttribute.call(zoomOverlay, 'data-visible') !== null) {
+    if (event.key === 'Escape' && isZoomVisible()) {
       event.stopPropagation();
       hideImageZoom();
     }
@@ -491,6 +626,7 @@
   // 그런 블록이 없으면 비율로 스크롤한다.
   // 본문의 원시 HTML이 data-line을 달고 있으면 엉뚱한 곳으로 갈 수 있다 — 스크롤 위치만 틀릴 뿐이다
   function scrollToLine(line, fallbackRatio) {
+    cancelRestore();
     var content = getElementById.call(doc, CONTENT_ID);
     var target = null;
     var targetLine = 0;
@@ -521,6 +657,7 @@
   // 그 줄을 사이에 둔 두 블록의 위치를 줄 번호로 나눠 잡는다 — 여러 줄짜리 문단·코드 블록 안에서도 부드럽게 따라간다.
   // 편집기가 맨 위·맨 아래면(ratio 0·1) 미리보기도 끝까지 간다. 줄 번호를 단 블록이 없으면 비율로 스크롤한다
   function syncToLine(line, totalLines, ratio) {
+    cancelRestore();
     var scrollable = Math.max(0, rootElement.scrollHeight - window.innerHeight);
     if (ratio <= 0 || ratio >= 1) {
       window.scrollTo(0, ratio >= 1 ? scrollable : 0);
@@ -562,6 +699,133 @@
     var endTop = after ? getRect.call(after).top + scrollY : rootElement.scrollHeight;
     var progress = endLine > startLine ? (line - startLine) / (endLine - startLine) : 0;
     window.scrollTo(0, startTop + progress * (endTop - startTop));
+  }
+
+  // 탭을 오갈 때 보던 곳 (01 F-54, 02 §17.36). 픽셀 위치만 기억하면 그림·다이어그램이 늦게 그려질 때 어긋나므로
+  // 화면 맨 위에 걸친 블록의 원본 줄과 그 블록 안으로 내려간 거리로 기억한다. 되돌린 뒤 그림이 그려져 밀리면 잠시 다시 맞춘다 —
+  // 사용자가 그사이 스크롤했으면 그만둔다
+  var RESTORE_FOLLOW_MS = 3000;
+  var restoreTarget = null;  // { line, offset, ratio }
+  var restoreUntil = 0;
+  var restoredY = 0;
+
+  // 답의 칸 나눔(ViewerScrollPosition과 같다)
+  var POSITION_SEPARATOR = '\n';
+
+  function formatScrollPosition(line, offset, ratio) {
+    return [line, offset, ratio].join(POSITION_SEPARATOR);
+  }
+
+  // 숨긴 요소(display:none, 닫힌 details 안)는 크기가 0인 사각형을 준다 — 보던 곳으로 고르지 않는다(리뷰 2026-12-08)
+  function isRendered(rect) {
+    return rect.width > 0 || rect.height > 0;
+  }
+
+  // "줄", "블록 안 거리(px)", "비율"을 줄바꿈으로 이은 글. 맨 위면 줄 0·비율 0, 맨 아래면 비율 1.
+  // 블록은 문서 순서라 위쪽 끝이 거의 커지는 차례다 — 모든 블록을 재지 않고 둘로 나눠 찾는다(큰 문서에서도 탭 옮기기가 느려지지 않게)
+  function scrollPosition() {
+    var scrollY = window.scrollY;
+    var scrollable = Math.max(0, rootElement.scrollHeight - window.innerHeight);
+    if (scrollY <= 0) {
+      return formatScrollPosition(0, 0, 0);
+    }
+
+    if (scrollY >= scrollable - BOTTOM_TOLERANCE) {
+      return formatScrollPosition(0, 0, 1);
+    }
+
+    var ratio = scrollable > 0 ? scrollY / scrollable : 0;
+    var content = getElementById.call(doc, CONTENT_ID);
+    var blocks = content ? querySelectorAll.call(content, '[' + LINE_ATTRIBUTE + ']') : [];
+    var low = 0;
+    var high = blocks.length - 1;
+    var found = -1;
+    while (low <= high) {
+      var middle = (low + high) >> 1;
+      if (getRect.call(blocks[middle]).top <= 0) {
+        found = middle;
+        low = middle + 1;
+      } else {
+        high = middle - 1;
+      }
+    }
+
+    // 찾은 곳에서 앞으로 가며 보이는 블록, 숫자 줄 번호(본문의 원시 HTML이 단 값이 아닌 것)를 고른다
+    for (var index = found; index >= 0; index--) {
+      var rect = getRect.call(blocks[index]);
+      var blockLine = parseInt(getAttribute.call(blocks[index], LINE_ATTRIBUTE), 10);
+      if (blockLine > 0 && rect.top <= 0 && isRendered(rect)) {
+        return formatScrollPosition(blockLine, Math.round(-rect.top), ratio);
+      }
+    }
+
+    return formatScrollPosition(0, 0, ratio);
+  }
+
+  // 되돌릴 블록 — 한 번 찾으면 기억해 다시 맞출 때 문서를 훑지 않는다
+  function restoreElement(target) {
+    if (target.element && containsNode.call(rootElement, target.element)) {
+      return target.element;
+    }
+
+    var content = getElementById.call(doc, CONTENT_ID);
+    var blocks = content ? querySelectorAll.call(content, '[' + LINE_ATTRIBUTE + '="' + target.line + '"]') : [];
+    for (var index = 0; index < blocks.length; index++) {
+      if (isRendered(getRect.call(blocks[index]))) {
+        target.element = blocks[index];
+        return target.element;
+      }
+    }
+
+    return null;
+  }
+
+  function applyRestore() {
+    var target = restoreTarget;
+    var scrollable = Math.max(0, rootElement.scrollHeight - window.innerHeight);
+    var y = target.ratio * scrollable;
+    var element = target.line > 0 && target.ratio < 1 ? restoreElement(target) : null;
+    if (element) {
+      y = getRect.call(element).top + window.scrollY + target.offset;
+    }
+
+    window.scrollTo(0, y);
+    restoredY = window.scrollY;
+  }
+
+  // 본문이 바뀌었거나 다른 곳으로 스크롤하라는 요청이 왔다 — 앞서 되돌리던 자리를 더 따라가지 않는다
+  function cancelRestore() {
+    restoreTarget = null;
+  }
+
+  function restoreScrollPosition(line, offset, ratio) {
+    restoreTarget = { line: line, offset: offset, ratio: ratio, element: null };
+    restoreUntil = Date.now() + RESTORE_FOLLOW_MS;
+    applyRestore();
+  }
+
+  // 그림을 읽었거나 다이어그램을 그려 높이가 바뀌었을 때 부른다. 그림이 한꺼번에 많이 읽혀도 한 화면에 한 번만 맞춘다
+  var followScheduled = false;
+
+  function followRestore() {
+    if (!restoreTarget || followScheduled) {
+      return;
+    }
+
+    followScheduled = true;
+    window.requestAnimationFrame(function () {
+      followScheduled = false;
+      if (!restoreTarget) {
+        return;
+      }
+
+      if (Date.now() > restoreUntil || Math.abs(window.scrollY - restoredY) > 1) {
+        restoreTarget = null;
+        return;
+      }
+
+      applyRestore();
+    });
   }
 
   // 화면 맨 위에서 이만큼(px) 안에 든 제목까지를 "지나온 제목"으로 본다 — 제목이 맨 위에 딱 닿기 전에도 그 절을 읽는 중이다
@@ -636,9 +900,11 @@
       return;
     }
 
-    // 본문이나 테마가 바뀌었다 — 단추가 붙어 있던 블록은 없어졌거나 자리가 바뀌었다. 크게 보던 그림도 다른 문서의 것이다
+    // 본문이나 테마가 바뀌었다 — 단추가 붙어 있던 블록은 없어졌거나 자리가 바뀌었다. 크게 보던 그림도, 되돌리던 자리도 다른 문서의 것이다.
+    // 탭으로 돌아올 때는 앱이 본문을 넣은(여기) 뒤에 되돌리기를 부르므로 그쪽은 지워지지 않는다
     hideCopyButton();
     hideImageZoom();
+    cancelRestore();
 
     var theme = currentTheme();
     var targets = collectTargets(content);
@@ -658,7 +924,7 @@
       // 불러오기 실패는 여기서 끝낸다 — 코드 블록이 원문 그대로 남는다
       enqueue(function () {
         return renderPending(pending, theme, mine).catch(function () { });
-      });
+      }).then(followRestore);
     }
   }
 
@@ -685,6 +951,10 @@
   listen.call(window, 'click', onCopyClick, true);
   listen.call(window, 'click', onImageClick, true);
   listen.call(window, 'keydown', onZoomKey, true);
+  listen.call(window, 'resize', onZoomResize, { passive: true });
+
+  // 그림 읽기(load)는 거품이 오르지 않는다 — 캡처로 받는다 (01 F-54)
+  listen.call(window, 'load', followRestore, true);
   listen.call(window, 'mouseover', onCopyHover, { capture: true, passive: true });
   listen.call(window, 'resize', hideCopyButton, { passive: true });
 
@@ -693,7 +963,7 @@
 
   // 본문의 이름 있는 요소(<img name="mdfv">)가 덮지 못하게 바꿀 수 없는 속성으로 둔다
   Object.defineProperty(window, 'mdfv', {
-    value: Object.freeze({ renderDiagrams: renderDiagrams, prepareOutput: prepareOutput, isOutputReady: isOutputReady, exportHtml: exportHtml, scrollToLine: scrollToLine, syncToLine: syncToLine, readingPosition: readingPosition, highlightText: highlightText }),
+    value: Object.freeze({ renderDiagrams: renderDiagrams, prepareOutput: prepareOutput, isOutputReady: isOutputReady, exportHtml: exportHtml, scrollToLine: scrollToLine, syncToLine: syncToLine, readingPosition: readingPosition, scrollPosition: scrollPosition, restoreScrollPosition: restoreScrollPosition, highlightText: highlightText }),
     writable: false,
     configurable: false,
     enumerable: false

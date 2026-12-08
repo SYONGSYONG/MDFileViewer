@@ -97,10 +97,49 @@ public sealed partial class ViewerTemplateTests
         Assert.Contains("closest.call(target, 'a[href], button, summary')", script, StringComparison.Ordinal);
         Assert.Contains("naturalWidthOf.call(target) > 0", script, StringComparison.Ordinal);
 
-        // Esc와 본문·테마 바뀜이 닫는다
+        // Esc와 본문·테마 바뀜이 닫는다. 클릭은 바탕일 때만 닫는다 — 그림 위 클릭·끌기는 닫지 않는다(2026-12-08 사용자 결정)
         Assert.Contains("event.key === 'Escape'", script, StringComparison.Ordinal);
+        Assert.Contains("event.target === zoomOverlay", script, StringComparison.Ordinal);
+        Assert.Contains("zoomDragMoved", script, StringComparison.Ordinal);
         var render = script[script.IndexOf("function renderDiagrams()", StringComparison.Ordinal)..];
         Assert.Contains("hideImageZoom();", render[..render.IndexOf("collectTargets", StringComparison.Ordinal)], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ViewerScript_ZoomsWithWheelPansWithDragAndTogglesFitOnDoubleClick()
+    {
+        // Act
+        var script = ReadViewerScript();
+
+        // Assert — 휠은 포인터 자리 중심, 끌기는 포인터를 잡아 옮기기, 더블클릭은 맞춤 ↔ 100%, 창 크기가 바뀌면 맞춤 (01 F-53, 02 §17.35)
+        Assert.Contains("listen.call(zoomOverlay, 'wheel', onZoomWheel, { passive: false })", script, StringComparison.Ordinal);
+        Assert.Contains("listen.call(zoomImage, 'pointerdown', onZoomPointerDown)", script, StringComparison.Ordinal);
+        Assert.Contains("setPointerCapture.call(zoomImage, event.pointerId)", script, StringComparison.Ordinal);
+        Assert.Contains("listen.call(zoomImage, 'dblclick', onZoomDoubleClick)", script, StringComparison.Ordinal);
+        Assert.Contains("var ZOOM_STEP = 1.2;", script, StringComparison.Ordinal);
+        Assert.Contains("ZOOM_MIN_OF_FIT", script, StringComparison.Ordinal);
+        Assert.Contains("ZOOM_MAX_OF_LARGER", script, StringComparison.Ordinal);
+
+        // Ctrl+휠은 앱 줌이다 — 크게 보기 확대로 가로채지 않는다
+        var wheel = script[script.IndexOf("function onZoomWheel(event)", StringComparison.Ordinal)..];
+        Assert.Contains("if (event.ctrlKey)", wheel[..wheel.IndexOf("preventDefault", StringComparison.Ordinal)], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ViewerScript_RemembersPositionByLineAndFollowsLateLayout()
+    {
+        // Act
+        var script = ReadViewerScript();
+
+        // Assert — 줄·블록 안 거리·비율로 주고받고(ViewerScrollPosition과 같은 칸 나눔), 그림 읽기·다이어그램 그리기 뒤 다시 맞춘다 (01 F-54, 02 §17.36)
+        Assert.Contains("scrollPosition: scrollPosition, restoreScrollPosition: restoreScrollPosition", script, StringComparison.Ordinal);
+        Assert.Contains("var POSITION_SEPARATOR = '\\n';", script, StringComparison.Ordinal);
+        Assert.Contains("listen.call(window, 'load', followRestore, true)", script, StringComparison.Ordinal);
+        Assert.Contains("}).then(followRestore);", script, StringComparison.Ordinal);
+
+        // 사용자가 그사이 스크롤했으면 다시 맞추지 않는다
+        var follow = script[script.IndexOf("function followRestore()", StringComparison.Ordinal)..];
+        Assert.Contains("Math.abs(window.scrollY - restoredY) > 1", follow[..follow.IndexOf("applyRestore();", StringComparison.Ordinal)], StringComparison.Ordinal);
     }
 
     [Fact]
@@ -116,7 +155,9 @@ public sealed partial class ViewerTemplateTests
         Assert.Contains("position: fixed;", overlay, StringComparison.Ordinal);
         Assert.Contains("inset: 0;", overlay, StringComparison.Ordinal);
         Assert.Contains("display: none;", overlay, StringComparison.Ordinal);
-        Assert.Contains("object-fit: contain;", image, StringComparison.Ordinal);
+        Assert.Contains("transform-origin: 0 0;", image, StringComparison.Ordinal);
+        Assert.Contains("cursor: grab;", image, StringComparison.Ordinal);
+        Assert.Contains("cursor: grabbing;", ReadRule(css, "body > div.image-zoom[data-dragging] > img {"), StringComparison.Ordinal);
         Assert.Contains("cursor: zoom-in;", ReadRule(css, ".markdown-body img {"), StringComparison.Ordinal);
         Assert.Contains("cursor: pointer;", ReadRule(css, ".markdown-body summary img {"), StringComparison.Ordinal);
         Assert.Contains("  body > div.image-zoom[data-visible] {\n    display: none;", print, StringComparison.Ordinal);

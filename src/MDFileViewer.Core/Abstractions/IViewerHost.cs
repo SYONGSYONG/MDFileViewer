@@ -25,6 +25,12 @@ public interface IViewerHost
     /// <summary>지금 읽는 곳(스크롤 위치와 지나온 마지막 제목) — 목차가 따라가는 데 쓴다 (01 F-37, 02 §17.27). 알 수 없으면 <c>null</c>.</summary>
     Task<ViewerReadingPosition?> GetReadingPositionAsync(CancellationToken cancellationToken);
 
+    /// <summary>지금 보던 곳 — 탭을 떠날 때 기억한다 (01 F-54, 02 §17.36). 알 수 없으면 <c>null</c>.</summary>
+    Task<ViewerScrollPosition?> GetScrollPositionAsync(CancellationToken cancellationToken);
+
+    /// <summary>기억해 둔 곳으로 되돌린다 — 탭으로 돌아왔을 때 (01 F-54). 그림이 늦게 그려져 밀리면 뷰어가 잠시 다시 맞춘다.</summary>
+    Task RestoreScrollPositionAsync(ViewerScrollPosition position, CancellationToken cancellationToken);
+
     /// <summary>
     /// 원본의 <paramref name="line"/>번 줄(1부터)이 든 블록이 보이게 스크롤한다 — 검색 결과 열기 (01 F-35, 02 §17.25).
     /// 줄 번호를 단 블록이 없는 문서는 <paramref name="fallbackRatio"/>(0~1)로 스크롤한다.

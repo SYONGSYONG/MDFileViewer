@@ -520,3 +520,23 @@ Q: 새 기능 — 탭 우클릭 파일 이름 바꾸기, 탭 보다가 돌아오
 A: 분할 보기·화면 유지는 사용자가 취소. F-51 탭 이름 바꾸기(RenameTabCommand, 경로 기준 RenameFileAsync), F-52 탭을 새 창으로(--new-window·--at, IShellLauncher.OpenInNewWindow,
    MainViewModel.NewWindow.cs, MainWindow.TabDrag 창 밖 놓기·Esc 취소, WindowFitter.MoveTo/GetBounds, App), F-53 그림 크게 보기(viewer.js·viewer.css).
    단위 테스트 1,684개 통과, 코드 리뷰 반영. 문서 01·02·03·05, docs/manual.md. 실제 앱 확인(29-2·29-3) 남음.
+
+[2026-12-08 15:20]
+Q: 이미지 확대 상태에서 더 줌인·줌아웃 (선택: 휠 + 끌기, 닫기는 그림 밖 클릭·Esc)
+A: viewer.js 크게 보기를 transform 방식으로 — 휠(포인터 중심, 1.2배/칸, 터치패드 비례), 끌어 옮기기(pointer capture), 더블클릭 맞춤↔100%, resize 맞춤.
+   그림 위 클릭은 닫지 않음. viewer.css 커서 grab/grabbing. 문서 01·02·03·05, manual. 단위 테스트 1,685개 통과. 실제 화면 확인(29-4) 남음.
+
+[2026-12-08 15:45]
+Q: 버전 올리고 릴리즈노트 정리해서 메인에 커밋 푸시
+A: Directory.Build.props 1.7.0, release-notes.md 1.7.0 절(F-51~F-53, --new-window), docs/manual.md 버전·표, README 버전 문단. 00·01 변경 이력, 05 Phase 30.
+
+[2026-12-08 16:30]
+Q: 탭 버튼으로 왔다갔다할 때 보던 곳 유지 (선택: 보기+편집 위치, 1.7.0에 포함)
+A: F-54 — ViewerScrollPosition(줄·블록 안 거리·비율), IViewerHost.GetScrollPositionAsync/RestoreScrollPositionAsync, DocumentViewModel.RememberViewPositionAsync,
+   ShowTabAsync 되돌리기, viewer.js scrollPosition/restoreScrollPosition(그림·다이어그램 뒤 3초 다시 맞춤), MainWindow.Editing 편집기 커서·스크롤 기억.
+   단위 테스트 1,705개 통과. 문서 01·02·05, 릴리즈 노트·매뉴얼·README.
+
+[2026-12-08 17:10]
+Q: (F-54 코드 리뷰 반영)
+A: 보던 곳 묻기 250ms 한도·마지막 클릭 우선·파일 바뀜 확인·닫힌 탭 건너뜀·한 번 쓰고 지움, viewer.js 숨긴 블록 제외·이분 탐색·rAF 다시 맞추기·본문 바뀌면 취소,
+   편집기 같은 문서 다시 보일 때 되돌림. 테스트 3개 추가, 1,708개 통과. 02 §17.36, 05 29-5.

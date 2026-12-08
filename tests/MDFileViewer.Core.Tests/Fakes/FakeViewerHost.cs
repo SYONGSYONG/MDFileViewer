@@ -97,6 +97,37 @@ internal sealed class FakeViewerHost : IViewerHost
 
     public List<(int Line, double FallbackRatio)> ScrollLines { get; } = [];
 
+    /// <summary>뷰어가 답할 보던 곳 (01 F-54).</summary>
+    public ViewerScrollPosition? ScrollPosition { get; set; }
+
+    public int ScrollPositionCount { get; private set; }
+
+    public List<ViewerScrollPosition> RestoredPositions { get; } = [];
+
+    private HeldCall<bool>? _heldScrollPosition;
+
+    /// <summary>다음 보던 곳 물음을 테스트가 끝내 줄 때까지 붙잡는다(취소에 반응하지 않는 느린 뷰어). 답은 붙잡기 전의 <see cref="ScrollPosition"/>이다.</summary>
+    public HeldCall<bool> HoldScrollPosition() => _heldScrollPosition = new HeldCall<bool>(honorsCancellation: false);
+
+    public async Task<ViewerScrollPosition?> GetScrollPositionAsync(CancellationToken cancellationToken)
+    {
+        ScrollPositionCount++;
+        var answer = ScrollPosition;
+        if (_heldScrollPosition is { } held)
+        {
+            _heldScrollPosition = null;
+            await held.Enter(cancellationToken);
+        }
+
+        return answer;
+    }
+
+    public Task RestoreScrollPositionAsync(ViewerScrollPosition position, CancellationToken cancellationToken)
+    {
+        RestoredPositions.Add(position);
+        return Task.CompletedTask;
+    }
+
     public Task ScrollToLineAsync(int line, double fallbackRatio, CancellationToken cancellationToken)
     {
         ScrollLines.Add((line, fallbackRatio));

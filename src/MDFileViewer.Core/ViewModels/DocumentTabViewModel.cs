@@ -38,6 +38,9 @@ public sealed class DocumentTabViewModel : ObservableObject
                 ConflictMetadata = null;
                 Format = null;
                 HasDecodingErrors = false;
+
+                // 다른 파일이 됐다(미리보기 탭) — 그 파일은 처음부터 보인다
+                ViewPosition = null;
             }
         }
     }
@@ -99,6 +102,11 @@ public sealed class DocumentTabViewModel : ObservableObject
     internal TextFileFormat? Format { get; set; }
 
     internal bool HasDecodingErrors { get; set; }
+
+    /// <summary>
+    /// 보기 모드에서 이 탭을 떠날 때 보던 곳. 돌아오면 그 자리로 되돌린다 (01 F-54). 이름 바꾸기(<see cref="Rename"/>)는 같은 파일이라 그대로 둔다.
+    /// </summary>
+    internal ViewerScrollPosition? ViewPosition { get; set; }
 
     internal void AttachBuffer(ITextBuffer buffer)
     {

@@ -123,7 +123,19 @@ public sealed partial class MainViewModel
     /// <summary>탭을 활성으로 바꾸고 보여 준다. 트리 선택도 그 파일로 옮긴다(01 F-17 탭 전환).</summary>
     internal async Task ActivateTabAsync(DocumentTabViewModel tab, string? anchorId = null, bool syncTree = true)
     {
+        // 번호는 기다리기 전에 받는다 — 기억하는 사이 다른 탭을 눌렀으면 마지막 클릭이 이긴다(리뷰 2026-12-08)
         var request = ++_activationRequest;
+
+        // 떠나는 탭의 보던 곳을 문서가 바뀌기 전에 기억한다 (01 F-54). 닫혀서 떠나는 탭은 묻지 않는다
+        if (Document.ActiveTab is { } leaving && !ReferenceEquals(leaving, tab) && Tabs.Tabs.Contains(leaving))
+        {
+            await Document.RememberViewPositionAsync();
+            if (request != _activationRequest)
+            {
+                return;
+            }
+        }
+
         Tabs.Activate(tab);
         if (syncTree)
         {

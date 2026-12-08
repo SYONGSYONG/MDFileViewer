@@ -136,6 +136,20 @@ public static class ViewerScriptBuilder
         return $"if(window.mdfv){{window.mdfv.syncToLine({line.ToString("0.###", culture)},{totalLines.ToString(culture)},{ratioText});}}else{{{byRatio}}}";
     }
 
+    /// <summary>탭을 떠날 때 보던 곳을 묻는다 (01 F-54, 02 §17.36). 답은 <see cref="ViewerScrollPosition.TryParse"/>가 읽는다. 뷰어 스크립트를 읽지 못했으면 빈 글이다.</summary>
+    public const string ScrollPosition = "(window.mdfv?window.mdfv.scrollPosition():\"\")";
+
+    /// <summary>탭으로 돌아왔을 때 보던 곳으로 되돌리라고 뷰어 스크립트에 시킨다 (01 F-54, 02 §17.36).</summary>
+    public static string RestoreScrollPosition(ViewerScrollPosition position)
+    {
+        ArgumentNullException.ThrowIfNull(position);
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+        var line = Math.Max(0, position.Line).ToString(culture);
+        var offset = (double.IsFinite(position.Offset) ? Math.Max(0, position.Offset) : 0).ToString("0.#", culture);
+        var ratio = (double.IsFinite(position.Ratio) ? Math.Clamp(position.Ratio, 0, 1) : 0).ToString("0.####", culture);
+        return $"if(window.mdfv){{window.mdfv.restoreScrollPosition({line},{offset},{ratio});}}";
+    }
+
     /// <summary>지금 읽는 곳을 묻는다 (01 F-37, 02 §17.27). 답은 <see cref="ViewerReadingPosition.TryParse"/>가 읽는다. 뷰어 스크립트를 읽지 못했으면 빈 글이다.</summary>
     public const string ReadingPosition = "(window.mdfv?window.mdfv.readingPosition():\"\")";
 

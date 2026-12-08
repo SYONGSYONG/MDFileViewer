@@ -1887,8 +1887,33 @@ WebView2의 찾기 API(`CoreWebView2.Find`)를 기본 찾기 창 없이 쓰고, 
 **F-53 그림 크게 보기.** 복사 단추(§17.34)처럼 요소 하나(`div.image-zoom` + 안의 `img`)를 처음 쓸 때 만들어 `body` 끝(본문 밖)에 둔다 — 본문을
 넣을 때 하는 일은 없다. `window`의 `click`(캡처) 하나가 왼쪽 버튼·보조 키 없음·`#content` 안의 `img`·`a[href]` 밖·읽은 그림(`complete`, `naturalWidth > 0`)일 때
 `currentSrc`를 넣어 보이고 `preventDefault`. 크게 보기 위 클릭, `keydown` `Escape`, `renderDiagrams`(본문·테마가 바뀔 때)가 닫는다. 크게 보기의 `wheel`은
-`preventDefault`(뒤 문서가 스크롤되지 않게, `Ctrl+휠`은 막지 않는다). 닫는 클릭은 `stopImmediatePropagation`, 닫는 `Esc`는 `stopPropagation`. `a[href], button, summary` 안의 그림은 열지 않는다. CSS: `position: fixed; inset: 0`, 어두운 바탕, 그림은 `object-fit: contain`으로 여백 24px 안에 가득.
+`preventDefault`(뒤 문서가 스크롤되지 않게, `Ctrl+휠`은 막지 않는다). 닫는 클릭은 `stopImmediatePropagation`, 닫는 `Esc`는 `stopPropagation`. `a[href], button, summary` 안의 그림은 열지 않는다. CSS: `position: fixed; inset: 0`, 어두운 바탕.
+- **확대·축소(2026-12-08):** 그림은 원래 크기(`naturalWidth`×`naturalHeight`, 누른 그림에서 읽는다)로 두고 `transform: translate(x, y) scale(s)`
+  (`transform-origin: 0 0`)로 그린다 — 다시 배치하지 않아 휠·끌기가 가볍다. 화면 맞춤 `fit = min((창 너비 − 48) / w, (창 높이 − 48) / h)`, 가운데 정렬.
+  휠: `s' = s × 1.2^(−deltaY/100)`(줄·쪽 단위 휠은 ±1칸)를 `[fit/4, max(fit, 1)×8]`로 묶고 포인터 `p` 기준 `t' = p − (p − t) × s'/s`. 끌기: 그림의 `pointerdown`에서
+  `setPointerCapture`, `pointermove`로 `t`를 옮긴다. 기준 거리(4px)를 넘게 움직였으면 바로 뒤의 `click`을 닫기로 보지 않는다. 더블클릭: 맞춤이면 100%(누른 자리 중심),
+  아니면 맞춤. `resize`는 맞춤으로 되돌린다. 닫는 클릭은 대상이 크게 보기 바탕(그림 아님)일 때만.
 `@media print`에서 숨긴다. 내보내기는 본문 복사본이라 들어가지 않는다. 테스트: `ViewerTemplateTests.Features`.
+
+### 17.36 탭을 오갈 때 보던 곳 유지 (01 F-54, 2026-12-08)
+
+새 패키지 없음.
+
+- **기억:** `MainViewModel.ActivateTabAsync`가 다른 탭으로 갈 때 먼저 `DocumentViewModel.RememberViewPositionAsync()`를 부른다. 보기 모드로 보이는 탭이면
+  `IViewerHost.GetScrollPositionAsync`의 답(`ViewerScrollPosition(Line, Offset, Ratio)`)을 `DocumentTabViewModel.ViewPosition`에 둔다. 답이 없으면(스크립트 없음) 앞의 값을 둔다.
+  `FilePath`가 바뀌면(미리보기 탭이 다른 파일) 지운다. 이름 바꾸기(`Rename`)는 둔다.
+- **되돌리기:** `ShowTabAsync`가 `OpenCoreAsync` 뒤에, 앵커가 없고 그 탭이 아직 활성이면 `RestoreScrollPositionAsync`. 실패는 로그만(문서는 맨 위부터 보인다).
+- **뷰어 스크립트:** `scrollPosition()` — `[data-line]` 블록 중 위쪽 끝이 화면 맨 위 이상(0 이하)인 가장 아래 블록의 줄과 `-top`, 그리고 비율. 맨 위는 `0,0,0`, 맨 아래는 `0,0,1`.
+  칸은 줄바꿈으로 나눈다. `restoreScrollPosition(line, offset, ratio)` — 같은 줄의 첫 블록 위치 + offset, 없으면 비율. 3초 동안 그림 `load`(캡처)와 Mermaid 그리기 끝에
+  다시 맞추되, 지난번 맞춘 위치에서 1px 넘게 움직였으면(사용자 스크롤) 그만둔다.
+- **편집기:** `MainWindow.Editing.cs` — `ConditionalWeakTable<TextDocument, EditorViewState>`(커서 오프셋, 세로·가로 스크롤). 편집기 문서를 바꾸기 전과 편집기를 접기 전에 기억하고,
+  새 문서를 넣은 뒤 커서를 두고 스크롤은 `DispatcherPriority.Loaded`에서 맞춘다(그 전에는 문서 높이를 모른다). 편집을 끝내면 버퍼가 새로 생기므로 잊는다.
+- **리뷰 반영(2026-12-08, csharp-reviewer — HIGH 2·MEDIUM 5):** 묻기는 `ViewPositionTimeout`(250ms, `TimeProvider`) 안에 답이 없으면 기억하지 않고 탭을 옮긴다.
+  활성화 번호를 기다리기 전에 받아 마지막 클릭이 이긴다. 묻는 사이 탭의 파일이 바뀌었으면 쓰지 않는다. 닫혀 떠나는 탭은 묻지 않는다. 되돌린 위치는 한 번 쓰면 지운다
+  (이름 바꾸기·옮기기로 다시 그릴 때 옛 자리로 튀지 않게). 뷰어: 크기 0인(숨긴) 블록 건너뛰기, 블록 찾기는 이분 탐색, 되돌릴 블록은 한 번 찾아 기억,
+  다시 맞추기는 `requestAnimationFrame`으로 한 화면에 한 번, 본문이 바뀌거나(`renderDiagrams`) 다른 스크롤 요청(`scrollToLine`·`syncToLine`)이 오면 그만둔다.
+  편집기: 같은 문서로 다시 보일 때도 되돌린다. 남긴 것(LOW): 3초가 지나 늦게 그려진 그림, 브라우저 스크롤 고정(scroll anchoring)이 따라가기를 일찍 끝낼 수 있음.
+- 테스트: `ViewerScrollPositionTests`, `MainViewModelViewPositionTests`(느린 뷰어·마지막 클릭·다시 그리기 포함), `ViewerTemplateTests.Features`. 편집기 위치는 WPF라 실제 앱에서 확인한다(05 29-5).
 
 ## 변경 이력
 
@@ -1964,3 +1989,6 @@ WebView2의 찾기 API(`CoreWebView2.Find`)를 기본 찾기 창 없이 쓰고, 
 - 2026-12-06: §17.34 성능 기준 반영 — 복사 단추 하나를 옮겨 쓰기(본문 DOM을 고치지 않음), 글자 수는 표시 뒤·한 번에 하나, 측정값. 리뷰 반영(종료 순서·대기 상한, 되살린 뒤 즉시 백업, Keep 실패 보존, 빈 세션 정리, innerText). §12 `RecoveryShutdownWait`.
 - 2026-12-08: §17.35 탭 이름 바꾸기·탭을 새 창으로(`--new-window`·`--at`)·그림 크게 보기 (01 F-51~F-53), §9 명령줄.
 - 2026-12-08: §17.35 코드 리뷰 반영(DWM 창 틀, `Esc` 끌기 취소, 떼어 낸 창 자리, 다시 고르기 범위, 크게 보기 이벤트).
+- 2026-12-08: §17.35 크게 보기 확대·축소(transform, 휠·끌기·더블클릭).
+- 2026-12-08: §17.36 탭을 오갈 때 보던 곳 유지(01 F-54).
+- 2026-12-08: §17.36 코드 리뷰 반영(시간 한도, 마지막 클릭, 한 번 쓰고 지우기, 숨긴 블록, 이분 탐색, 따라가기 정리).

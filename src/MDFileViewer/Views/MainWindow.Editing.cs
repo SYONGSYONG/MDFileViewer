@@ -1,9 +1,11 @@
 using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using ICSharpCode.AvalonEdit.Document;
 using MDFileViewer.Core;
 using MDFileViewer.Core.Models;
 using MDFileViewer.Core.ViewModels;
@@ -29,6 +31,10 @@ public partial class MainWindow
     // 스크롤은 초당 수십 번 오는데 뷰어 스크립트는 비동기라 쌓인다 — 진행 중이면 마지막 위치만 기억했다가 한 번 더 맞춘다
     private bool _isSyncingScroll;
     private ScrollSyncPosition? _pendingScrollSync;
+
+    // 편집 중인 탭마다 커서·스크롤 위치 (01 F-54). 편집기 하나를 탭들이 돌려 쓰므로 문서를 바꾸기 전에 기억했다가 돌아오면 되돌린다.
+    // 문서(탭의 편집 버퍼)가 사라지면 함께 사라지게 약한 표로 둔다
+    private readonly ConditionalWeakTable<TextDocument, EditorViewState> _editorViewStates = new();
 
     /// <summary>트리 패널 너비(DIP). 설정에 저장한다 (01 F-14). 접혀 있으면 접기 전 너비.</summary>
     public double TreePanelWidth
@@ -159,6 +165,7 @@ public partial class MainWindow
             if (Editor.Visibility == Visibility.Visible)
             {
                 _editorSplitRatio = CurrentEditorRatio() ?? _editorSplitRatio;
+                RememberEditorViewState();
             }
 
             EditorColumn.Width = new GridLength(0);
@@ -174,10 +181,17 @@ public partial class MainWindow
         }
 
         // 읽기 전용·손상된 파일도 편집은 된다(저장만 막는다, 01 F-07) — 고친 내용을 다른 곳에 옮겨 붙일 수 있게
-        if (!ReferenceEquals(Editor.Document, buffer.Document))
+        var isSwapped = !ReferenceEquals(Editor.Document, buffer.Document);
+        if (isSwapped)
         {
+            if (Editor.Visibility == Visibility.Visible)
+            {
+                RememberEditorViewState();
+            }
+
             Editor.Document = buffer.Document;
             Editor.IsReadOnly = false;
+            RestoreEditorViewState(buffer.Document);
         }
 
         if (Editor.Visibility != Visibility.Visible)
@@ -188,6 +202,12 @@ public partial class MainWindow
             Editor.Visibility = Visibility.Visible;
             EditorPane.Visibility = Visibility.Visible;
             EditorSplitter.Visibility = Visibility.Visible;
+
+            // 편집 탭 → 보기 탭 → 같은 편집 탭: 문서는 그대로라 위에서 되돌리지 않았다. 접혀 있던 편집기는 스크롤을 잃을 수 있어 다시 맞춘다(리뷰 2026-12-08)
+            if (!isSwapped)
+            {
+                RestoreEditorViewState(buffer.Document);
+            }
         }
 
         UpdateCursorPosition();
@@ -195,6 +215,37 @@ public partial class MainWindow
         RefreshMatches();
         Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => Editor.Focus()));
     }
+
+    private void RememberEditorViewState()
+    {
+        if (Editor.Document is { } document)
+        {
+            _editorViewStates.AddOrUpdate(
+                document, new EditorViewState(Editor.CaretOffset, Editor.TextArea.TextView.VerticalOffset, Editor.TextArea.TextView.HorizontalOffset));
+        }
+    }
+
+    // 커서는 바로 두고, 스크롤은 편집기가 새 문서의 줄을 잰 뒤에 맞춘다 — 그 전에는 문서 높이를 몰라 맨 위로 잘린다
+    private void RestoreEditorViewState(TextDocument document)
+    {
+        if (!_editorViewStates.TryGetValue(document, out var state))
+        {
+            return;
+        }
+
+        Editor.CaretOffset = Math.Clamp(state.CaretOffset, 0, document.TextLength);
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+        {
+            if (ReferenceEquals(Editor.Document, document))
+            {
+                Editor.ScrollToVerticalOffset(state.VerticalOffset);
+                Editor.ScrollToHorizontalOffset(state.HorizontalOffset);
+            }
+        }));
+    }
+
+    // 편집기 한 문서의 커서 위치(글자 오프셋)와 스크롤 위치(DIP)
+    private sealed record EditorViewState(int CaretOffset, double VerticalOffset, double HorizontalOffset);
 
     private double? CurrentEditorRatio()
     {

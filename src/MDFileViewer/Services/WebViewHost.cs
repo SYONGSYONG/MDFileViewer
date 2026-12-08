@@ -137,6 +137,27 @@ public sealed partial class WebViewHost : IViewerHost
         return ViewerReadingPosition.TryParse(answer);
     }
 
+    public async Task<ViewerScrollPosition?> GetScrollPositionAsync(CancellationToken cancellationToken)
+    {
+        string? answer = null;
+        await RunInGateAsync(
+            async core =>
+            {
+                if (_isTemplateLoaded)
+                {
+                    // 스크립트 결과는 JSON으로 온다(문자열이면 따옴표로 싸인 JSON 문자열)
+                    answer = System.Text.Json.JsonSerializer.Deserialize<string>(await ExecuteScriptAsync(core, ViewerScriptBuilder.ScrollPosition));
+                }
+            },
+            cancellationToken);
+        return ViewerScrollPosition.TryParse(answer);
+    }
+
+    public Task RestoreScrollPositionAsync(ViewerScrollPosition position, CancellationToken cancellationToken) =>
+        RunInGateAsync(
+            core => _isTemplateLoaded ? ExecuteScriptAsync(core, ViewerScriptBuilder.RestoreScrollPosition(position)) : Task.CompletedTask,
+            cancellationToken);
+
     public Task ScrollToLineAsync(int line, double fallbackRatio, CancellationToken cancellationToken) =>
         RunInGateAsync(
             core => _isTemplateLoaded ? ExecuteScriptAsync(core, ViewerScriptBuilder.ScrollToLine(line, fallbackRatio)) : Task.CompletedTask,

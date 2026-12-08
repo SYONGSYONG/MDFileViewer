@@ -363,13 +363,12 @@ body > button.copy-code:focus-visible {
 }
 
 /* 그림 크게 보기 (01 F-53, 03 §6.5). viewer.js가 하나만 만들어 본문 밖(body 끝)에 둔다. 바탕은 두 테마에서 같다 —
-   그림이 주인공이고, 밝은 바탕이면 흰 그림의 경계가 사라진다. 그림은 여백 안에 비율을 지켜 가득 맞춘다(작은 그림도 키운다) */
+   그림이 주인공이고, 밝은 바탕이면 흰 그림의 경계가 사라진다. 자리·배율(처음은 여백 24px 안에 화면 맞춤)은 viewer.js가 transform으로 정한다 */
 body > div.image-zoom {
   position: fixed;
   inset: 0;
   z-index: 2;
-  box-sizing: border-box;
-  padding: 24px;
+  overflow: hidden;
   background: rgba(0, 0, 0, 0.85);
   cursor: zoom-out;
   display: none;
@@ -379,11 +378,20 @@ body > div.image-zoom[data-visible] {
   display: block;
 }
 
+/* 원래 크기로 두고 왼쪽 위를 기준으로 옮기고 키운다. 끌어 옮기는 그림이라 브라우저의 끌어 놓기·글자 선택·터치 동작을 끈다 */
 body > div.image-zoom > img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: none;
+  transform-origin: 0 0;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+body > div.image-zoom[data-dragging] > img {
+  cursor: grabbing;
 }
 
 /* ── 각주: 본문 끝 구분선 아래 작은 글자 ───────────────────── */

@@ -10,6 +10,9 @@ namespace MDFileViewer.Core.ViewModels;
 /// </summary>
 public sealed partial class DocumentViewModel
 {
+    // 탭을 떠날 때 보던 곳을 묻고 기다리는 한도 (01 F-54). 보통은 몇 ms다 — 넘으면 기억하지 않고 탭을 옮긴다
+    internal static readonly TimeSpan ViewPositionTimeout = TimeSpan.FromMilliseconds(250);
+
     private DocumentTabViewModel? _activeTab;
     private bool _isSaving;
 
@@ -70,6 +73,14 @@ public sealed partial class DocumentViewModel
 
         var shown = await OpenCoreAsync(tab.FilePath, anchorId, confirmLargeFile: tab.KnownMetadata is null);
 
+        // 돌아온 탭이면 보던 곳으로 되돌린다(01 F-54). 앵커(링크·목차)로 연 것은 앵커가 먼저다.
+        // 한 번 쓰면 잊는다 — 그 뒤 같은 탭을 다시 그릴 때(이름 바꾸기·옮기기) 옛 자리로 튀지 않게. 떠날 때 새로 기억한다
+        if (shown && anchorId is null && ReferenceEquals(ActiveTab, tab) && tab.ViewPosition is { } position)
+        {
+            tab.ViewPosition = null;
+            await RestoreViewPositionAsync(position);
+        }
+
         // 큰 파일 확인에서 취소하면 화면에 이전 문서가 남는다. 탭은 이 파일이므로 그대로 두면 이전 문서를 이 파일로 편집·저장하게 된다(리뷰 2026-11-18)
         if (!shown && _lastOpenDeclined && ReferenceEquals(ActiveTab, tab))
         {
@@ -77,6 +88,60 @@ public sealed partial class DocumentViewModel
         }
 
         return shown;
+    }
+
+    /// <summary>
+    /// 보기 모드로 보이는 탭을 떠나기 전에 보던 곳을 그 탭에 기억한다 (01 F-54). 편집 중인 탭은 기억하지 않는다 — 미리보기가 편집기를 따라가고(F-36),
+    /// 편집기 위치는 창이 기억한다. 뷰어가 답하지 못하면 앞서 기억한 것을 둔다. 실패해도 탭 옮기기를 막지 않는다.
+    /// </summary>
+    /// <remarks>
+    /// 뷰어가 바쁘면(긴 그림 그리기·느린 표시) 탭 옮기기가 그만큼 멈춘다 — <see cref="ViewPositionTimeout"/> 안에 답이 없으면 기억하지 않고 넘어간다
+    /// (2026-12-06 사용자 기준 "기능을 더해도 느려지면 안 된다", 리뷰 2026-12-08).
+    /// </remarks>
+    public async Task RememberViewPositionAsync()
+    {
+        if (ActiveTab is not { IsEditing: false } tab || State != DocumentState.Shown
+            || !string.Equals(FilePath, tab.FilePath, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var path = tab.FilePath;
+        ViewerScrollPosition? position;
+        using var timeout = new CancellationTokenSource(ViewPositionTimeout, _timeProvider);
+        try
+        {
+            position = await _viewer.GetScrollPositionAsync(timeout.Token).WaitAsync(timeout.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            _logger.Warn("뷰어가 바빠 보던 곳을 기억하지 않았습니다.");
+            return;
+        }
+        catch (Exception exception)
+        {
+            _logger.Warn("보던 곳을 기억하지 못했습니다.", exception);
+            return;
+        }
+
+        // 묻는 사이 미리보기 탭이 다른 파일로 바뀌었으면 그 파일의 자리가 아니다(리뷰 2026-12-08)
+        if (position is not null && string.Equals(tab.FilePath, path, StringComparison.OrdinalIgnoreCase))
+        {
+            tab.ViewPosition = position;
+        }
+    }
+
+    // 되돌리지 못해도 문서는 보인다(맨 위부터) — 로그만 남긴다
+    private async Task RestoreViewPositionAsync(ViewerScrollPosition position)
+    {
+        try
+        {
+            await _viewer.RestoreScrollPositionAsync(position, CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            _logger.Warn("보던 곳으로 되돌리지 못했습니다.", exception);
+        }
     }
 
     /// <summary>탭이 하나도 없다 — 빈 상태 안내로 돌아간다 (01 F-17).</summary>
