@@ -155,8 +155,18 @@ public partial class MainWindow
         Add(menu, UiText.MoveTabLeft, _viewModel.MoveTabLeftCommand, tab);
         Add(menu, UiText.MoveTabRight, _viewModel.MoveTabRightCommand, tab);
         menu.Items.Add(new Separator());
+
+        // 새 창의 자리는 이 창에서 조금 비켜 둔다 — 같은 자리에 겹쳐 뜨면 새 창이 생긴 줄 모른다 (01 F-52)
+        var openInNewWindow = new MenuItem { Header = UiText.OpenInNewWindow };
+        openInNewWindow.Click += (_, _) => _viewModel?.MoveTabToNewWindow(tab, NewWindowPositionFromMenu());
+        menu.Items.Add(openInNewWindow);
+        menu.Items.Add(new Separator());
         Add(menu, UiText.CopyPath, _viewModel.CopyTabPathCommand, tab);
         Add(menu, UiText.RevealInExplorer, _viewModel.RevealTabCommand, tab);
+
+        // 트리 메뉴처럼 이름 바꾸기는 맨 아래에 둔다 (03 §2.1, 01 F-51)
+        menu.Items.Add(new Separator());
+        Add(menu, UiText.RenameMenu, _viewModel.RenameTabCommand, tab);
         Open(menu, element);
     }
 

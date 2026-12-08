@@ -35,13 +35,18 @@ public sealed partial class MainViewModel
     /// <summary>md 파일 "이름 바꾸기…" (`F2`).</summary>
     public RelayCommand<TreeNodeViewModel> RenameFileCommand { get; private set; } = null!;
 
+    /// <summary>탭 우클릭 "이름 바꾸기…" (01 F-51) — 트리의 이름 바꾸기와 같은 흐름이다.</summary>
+    public RelayCommand<DocumentTabViewModel> RenameTabCommand { get; private set; } = null!;
+
     /// <summary>md 파일 "삭제" (`Delete`) — 확인을 받은 뒤 휴지통으로 보낸다.</summary>
     public RelayCommand<TreeNodeViewModel> DeleteFileCommand { get; private set; } = null!;
 
     private void InitializeFileCommands()
     {
         NewDocumentCommand = new RelayCommand<TreeNodeViewModel>(node => Track(NewDocumentAsync(node)), node => node.IsFolderLike);
-        RenameFileCommand = new RelayCommand<TreeNodeViewModel>(node => Track(RenameFileAsync(node)), node => node.IsMarkdownFile);
+        RenameFileCommand = new RelayCommand<TreeNodeViewModel>(
+            node => Track(RenameFileAsync(node.FullPath, fromTab: false)), node => node.IsMarkdownFile);
+        RenameTabCommand = new RelayCommand<DocumentTabViewModel>(tab => Track(RenameFileAsync(tab.FilePath, fromTab: true)));
         DeleteFileCommand = new RelayCommand<TreeNodeViewModel>(node => Track(DeleteFileAsync(node)), node => node.IsMarkdownFile);
     }
 
@@ -91,14 +96,14 @@ public sealed partial class MainViewModel
         ShowStatus(string.Format(UiText.DocumentCreatedFormat, Path.GetFileName(path)));
     }
 
-    private async Task RenameFileAsync(TreeNodeViewModel node)
+    /// <param name="fromTab">탭 메뉴에서 바꿨다(01 F-51). 트리에서 고른 것을 그대로 두고, 트리에서 바꿨으면 바뀐 파일을 고른다.</param>
+    private async Task RenameFileAsync(string oldPath, bool fromTab)
     {
         if (IsRefusedWhileFileWork())
         {
             return;
         }
 
-        var oldPath = node.FullPath;
         var tab = Tabs.Find(oldPath);
         if (tab is { IsDirty: true })
         {
@@ -140,13 +145,22 @@ public sealed partial class MainViewModel
             return;
         }
 
+        // 다시 읽으면 그 폴더 안의 선택이 폴더로 옮겨 간다 — 다시 고를 것을 먼저 정한다. 트리에서 바꿨으면 바뀐 파일,
+        // 탭에서 바꿨으면 그 폴더 안에서 고르고 있던 것(바뀐 파일이면 새 경로). 다른 폴더의 선택은 다시 읽어도 그대로라 건드리지 않는다
+        var selected = Tree.SelectedNode;
+        var isSelectionInFolder = selected is not null
+            && string.Equals(Path.GetDirectoryName(selected.FullPath), folderPath, StringComparison.OrdinalIgnoreCase);
+        var reselect = !fromTab || (isSelectionInFolder && string.Equals(selected!.FullPath, oldPath, StringComparison.OrdinalIgnoreCase))
+            ? new TreeSelection(newPath, IsFolder: false)
+            : isSelectionInFolder ? new TreeSelection(selected!.FullPath, selected.IsFolderLike) : null;
+
         FollowHeldTransfer(oldPath, newPath);
-        await FollowRenamedFileAsync(node, tab, newPath);
+        await FollowRenamedFileAsync(folderPath, tab, newPath, reselect);
         ShowStatus(string.Format(UiText.DocumentRenamedFormat, Path.GetFileName(newPath)));
     }
 
     // 이름을 바꾼 뒤 탭과 트리가 새 경로를 따라가게 한다
-    private async Task FollowRenamedFileAsync(TreeNodeViewModel node, DocumentTabViewModel? tab, string newPath)
+    private async Task FollowRenamedFileAsync(string folderPath, DocumentTabViewModel? tab, string newPath, TreeSelection? reselect)
     {
         // 열려 있던 탭은 닫지 않고 새 경로를 가리키게 한다. 읽을 때 안 것(인코딩, 바깥 변경 확인의 기준)은 그대로 둔다 — 같은 파일이다
         if (tab is not null)
@@ -161,14 +175,22 @@ public sealed partial class MainViewModel
             }
         }
 
-        if (node.Parent is { } parent)
-        {
-            await parent.ReloadChildrenAsync();
-        }
+        // 같은 폴더가 내 PC 아래와 즐겨찾기 아래에 함께 보일 수 있다 — 보이는 곳을 모두 다시 읽는다. 탭에서 바꾼 파일은 트리에 안 보일 수도 있다
+        await ReloadFolderAsync(folderPath);
 
-        // 다시 읽으면 트리의 선택이 폴더로 옮겨 간다 — 바꾼 파일을 다시 고른다(문서를 새로 열지는 않는다)
-        await SelectFileInTreeAsync(newPath);
+        // 문서를 새로 열지는 않는다 — 고르기만 한다
+        if (reselect is { IsFolder: true })
+        {
+            await Tree.RevealAsync(reselect.Path, CancellationToken.None);
+        }
+        else if (reselect is not null)
+        {
+            await SelectFileInTreeAsync(reselect.Path);
+        }
     }
+
+    // 이름을 바꾼 뒤 트리에서 다시 고를 것
+    private sealed record TreeSelection(string Path, bool IsFolder);
 
     private async Task DeleteFileAsync(TreeNodeViewModel node)
     {

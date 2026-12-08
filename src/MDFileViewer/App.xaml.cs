@@ -32,6 +32,9 @@ public partial class App : Application
     // 프로세스가 끝날 때까지 쥐고 있어야 하므로 필드로 둔다(지역 변수면 수거되며 닫힌다). 끝날 때 Windows가 닫는다.
     private Mutex? _instanceMutex;
 
+    // `--new-window`로 띄운 창이다(01 F-52) — 닫을 때 창 자리를 저장하지 않는다
+    private bool _isNewWindowLaunch;
+
     // 끝나는 중에 난 예외는 알리지 않고 프로세스를 끝낸다 (02 §13)
     private readonly ShutdownMonitor _shutdown = new();
 
@@ -126,7 +129,8 @@ public partial class App : Application
 
         _settingsStore = new JsonSettingsStore(ResolveSettingsPath(), _logger);
         _settings = _settingsStore.Load();
-        if (await TryHandOverAsync(arguments))
+        _isNewWindowLaunch = parsed.IsNewWindow;
+        if (await TryHandOverAsync(arguments, parsed.IsNewWindow))
         {
             Shutdown(ExitCodeSuccess);
             return;
@@ -142,7 +146,7 @@ public partial class App : Application
             return;
         }
 
-        var (window, viewer, viewModel) = await CreateMainWindowAsync(shell);
+        var (window, viewer, viewModel) = await CreateMainWindowAsync(shell, parsed.WindowPosition);
 
         MainWindow = window;
         ShutdownMode = ShutdownMode.OnMainWindowClose;
@@ -189,9 +193,10 @@ public partial class App : Application
     /// 창 하나로 열기 (01 F-23): 이미 받는 창이 있고 설정이 "창 하나로 열기"면 인수를 넘긴다. 넘겼으면 <c>true</c> — 이 앱은 끝난다.
     /// 넘기지 못했으면(받는 창이 닫히는 중 등) 요청을 잃지 않게 자기 창을 연다.
     /// </summary>
-    private async Task<bool> TryHandOverAsync(IReadOnlyList<string> arguments)
+    /// <param name="isNewWindow">`--new-window`(탭을 새 창으로, 01 F-52) — 넘기지 않고 자기 창을 띄운다. 먼저 뜬 창이 계속 받는 창이다.</param>
+    private async Task<bool> TryHandOverAsync(IReadOnlyList<string> arguments, bool isNewWindow)
     {
-        if (TryBecomePrimary() || !_settings.OpenInSingleWindow)
+        if (TryBecomePrimary() || !_settings.OpenInSingleWindow || isNewWindow)
         {
             return false;
         }
@@ -208,7 +213,9 @@ public partial class App : Application
     }
 
     // 메인 창·뷰어·ViewModel을 만들고 설정·테마·창 요청을 연결한다(창은 아직 보이지 않는다)
-    private async Task<(MainWindow Window, WebViewHost Viewer, MainViewModel ViewModel)> CreateMainWindowAsync(ShellLauncher shell)
+    /// <param name="position">새 창의 왼쪽 위(물리 픽셀, `--at`). 없으면 지난 창 위치.</param>
+    private async Task<(MainWindow Window, WebViewHost Viewer, MainViewModel ViewModel)> CreateMainWindowAsync(
+        ShellLauncher shell, PixelPoint? position)
     {
         var window = new MainWindow();
         var viewer = new WebViewHost(window.DocumentView, _logger, AppPaths.WebViewDataFolder, AppPaths.ResourcesFolder);
@@ -217,8 +224,19 @@ public partial class App : Application
         window.Bind(viewModel);
         viewModel.Outline.IsPanelOpen = _settings.Layout.IsOutlineVisible;
         ApplyWindowSettings(window);
+        if (position is not null)
+        {
+            // 놓은 자리에 보이게 한다 — 최대화로 띄우면 자리가 의미 없다 (01 F-52)
+            window.WindowState = WindowState.Normal;
+        }
+
         window.SourceInitialized += (_, _) =>
         {
+            if (position is { } topLeft)
+            {
+                MoveWindowTo(window, topLeft);
+            }
+
             FitWindowToMonitor(window);
             systemTheme.Attach(window);
         };
@@ -248,6 +266,15 @@ public partial class App : Application
         if (WindowFitter.FitToWorkArea(window) is { } failedFunction)
         {
             _logger.Warn($"시작 창을 모니터 작업 영역에 맞추지 못했습니다: {failedFunction}");
+        }
+    }
+
+    // 옮기지 못해도 창은 지난 자리에 뜬다 — 로그만 남긴다
+    private void MoveWindowTo(Window window, PixelPoint topLeft)
+    {
+        if (WindowFitter.MoveTo(window, topLeft) is { } failedFunction)
+        {
+            _logger.Warn($"새 창을 놓은 자리로 옮기지 못했습니다: {failedFunction}");
         }
     }
 
@@ -332,7 +359,9 @@ public partial class App : Application
             // 다른 창이 그사이 바꿔 저장했을 수 있다. 이 창이 시작할 때 읽은 값으로 되돌리지 않게 파일의 값을 따른다 — 이 창에서 바꾼 값은
             // 바꿀 때 바로 저장했으므로 파일에 있다. 파일을 읽지 못하면 이 창이 가진 값을 그대로 쓴다
             OpenInSingleWindow = _settingsStore.TryLoad()?.OpenInSingleWindow ?? _settings.OpenInSingleWindow,
-            Window = bounds.IsEmpty ? _settings.Window : new WindowSettings(bounds.Left, bounds.Top, bounds.Width, bounds.Height, window.WindowState == WindowState.Maximized),
+            // 탭을 떼어 띄운 창(01 F-52)의 자리는 저장하지 않는다 — 끌어 놓은 아무 자리가 다음 실행의 창 자리가 되지 않게. 파일의 값을 따른다
+            Window = _isNewWindowLaunch ? _settingsStore.TryLoad()?.Window ?? _settings.Window
+                : bounds.IsEmpty ? _settings.Window : new WindowSettings(bounds.Left, bounds.Top, bounds.Width, bounds.Height, window.WindowState == WindowState.Maximized),
             Layout = new LayoutSettings
             {
                 TreePanelWidth = window.TreePanelWidth,

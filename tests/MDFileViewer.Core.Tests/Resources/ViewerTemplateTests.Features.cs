@@ -82,6 +82,46 @@ public sealed partial class ViewerTemplateTests
         Assert.Contains("  body > button.copy-code[data-state] {\n    display: none;", print, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void ViewerScript_ZoomsImagesWithOneOverlayOutsideTheBody()
+    {
+        // Act
+        var script = ReadViewerScript();
+
+        // Assert — 크게 보기는 요소 하나를 누를 때 만들어 본문 밖에 둔다. 본문을 넣을 때 그림마다 하는 일이 없다(01 F-53, 02 §17.35)
+        Assert.Contains("'image-zoom'", script, StringComparison.Ordinal);
+        Assert.Contains("appendChild.call(bodyOf.call(doc), zoomOverlay)", script, StringComparison.Ordinal);
+        Assert.Contains("listen.call(window, 'click', onImageClick, true)", script, StringComparison.Ordinal);
+
+        // 링크 안의 그림은 링크가 먼저다. 읽지 못한 그림은 열지 않는다
+        Assert.Contains("closest.call(target, 'a[href], button, summary')", script, StringComparison.Ordinal);
+        Assert.Contains("naturalWidthOf.call(target) > 0", script, StringComparison.Ordinal);
+
+        // Esc와 본문·테마 바뀜이 닫는다
+        Assert.Contains("event.key === 'Escape'", script, StringComparison.Ordinal);
+        var render = script[script.IndexOf("function renderDiagrams()", StringComparison.Ordinal)..];
+        Assert.Contains("hideImageZoom();", render[..render.IndexOf("collectTargets", StringComparison.Ordinal)], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Stylesheet_ShowsZoomOverlayFittedAndHidesItInPrint()
+    {
+        // Act
+        var css = ReadStylesheet().ReplaceLineEndings("\n");
+        var overlay = ReadRule(css, "body > div.image-zoom {");
+        var image = ReadRule(css, "body > div.image-zoom > img {");
+        var print = css[css.IndexOf("@media print", StringComparison.Ordinal)..];
+
+        // Assert — 문서 영역 전체를 덮고, 그림은 비율을 지켜 가득 맞춘다(03 §6.5)
+        Assert.Contains("position: fixed;", overlay, StringComparison.Ordinal);
+        Assert.Contains("inset: 0;", overlay, StringComparison.Ordinal);
+        Assert.Contains("display: none;", overlay, StringComparison.Ordinal);
+        Assert.Contains("object-fit: contain;", image, StringComparison.Ordinal);
+        Assert.Contains("cursor: zoom-in;", ReadRule(css, ".markdown-body img {"), StringComparison.Ordinal);
+        Assert.Contains("cursor: pointer;", ReadRule(css, ".markdown-body summary img {"), StringComparison.Ordinal);
+        Assert.Contains("  body > div.image-zoom[data-visible] {\n    display: none;", print, StringComparison.Ordinal);
+    }
+
     private static string ReadStylesheet() =>
         File.ReadAllText(Path.Combine(ResourcesFolder, AppConstants.ViewerStylesheetFileName));
 

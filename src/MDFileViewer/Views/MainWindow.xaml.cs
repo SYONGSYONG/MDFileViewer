@@ -104,6 +104,13 @@ public partial class MainWindow : Window
             return;
         }
 
+        // 끄는 중인 탭을 Esc로 그만둔다 — 창 밖에 잘못 끌어 놓아 새 창이 뜨는 것을 피할 길 (01 F-52)
+        if (TryCancelTabDragWithEscape(e))
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (TryCloseFindWithEscape(e))
         {
             e.Handled = true;

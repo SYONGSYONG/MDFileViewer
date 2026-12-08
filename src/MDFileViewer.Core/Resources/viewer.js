@@ -75,6 +75,18 @@
   var selectText = HTMLTextAreaElement.prototype.select;
   var setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
 
+  // 그림 크게 보기 (01 F-53, 03 §6.5). 복사 단추처럼 요소 하나를 처음 누를 때 만들어 본문 밖에 둔다 — 본문을 넣을 때 그림마다 하는 일이 없다.
+  // 클래스 이름은 viewer.css와 같아야 한다
+  var ZOOM_CLASS = 'image-zoom';
+  var zoomOverlay = null;   // 처음 그림을 누를 때 만든다
+  var zoomImage = null;
+  var naturalWidthOf = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'naturalWidth').get;
+  var completeOf = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'complete').get;
+  var currentSrcOf = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'currentSrc').get;
+  var setImageSrc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src').set;
+  var setImageAlt = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'alt').set;
+  var getImageAlt = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'alt').get;
+
   var library = null;        // 불러온 mermaid
   var libraryLoading = null; // 불러오는 중인 Promise
   var cache = new Map();     // 테마 + 원문 → SVG
@@ -412,6 +424,68 @@
     }, COPY_FEEDBACK_MS);
   }
 
+  function ensureImageZoom() {
+    if (zoomOverlay) {
+      return zoomOverlay;
+    }
+
+    zoomOverlay = createElement.call(doc, 'div');
+    setClassName.call(zoomOverlay, ZOOM_CLASS);
+    zoomImage = createElement.call(doc, 'img');
+    appendChild.call(zoomOverlay, zoomImage);
+    appendChild.call(bodyOf.call(doc), zoomOverlay);
+
+    // 크게 보는 동안 휠로 뒤 문서가 스크롤되지 않게 한다(Ctrl+휠 줌은 앱이 받는다)
+    listen.call(zoomOverlay, 'wheel', function (event) {
+      if (!event.ctrlKey) {
+        event.preventDefault();
+      }
+    }, { passive: false });
+    return zoomOverlay;
+  }
+
+  function hideImageZoom() {
+    if (zoomOverlay) {
+      removeAttribute.call(zoomOverlay, 'data-visible');
+
+      // 빈 주소를 넣으면 문서 위치를 읽으러 간다 — 속성을 지운다
+      removeAttribute.call(zoomImage, 'src');
+    }
+  }
+
+  // 본문의 그림을 누르면 크게 보인다. 링크 안의 그림은 링크가 먼저다. 읽지 못한 그림(깨진 그림)은 열지 않는다.
+  // 열려 있으면 어디를 누르든 닫는다
+  function onImageClick(event) {
+    if (zoomOverlay && getAttribute.call(zoomOverlay, 'data-visible') !== null) {
+      // 닫는 클릭이다 — 뒤에 있는 다른 처리기(복사 단추 등)가 같은 클릭을 받지 않게 한다
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      hideImageZoom();
+      return;
+    }
+
+    var target = event.target;
+    var content = getElementById.call(doc, CONTENT_ID);
+    if (event.button !== 0 || event.ctrlKey || event.shiftKey || event.altKey || event.metaKey
+      || !content || !(target instanceof HTMLImageElement) || !containsNode.call(content, target)
+      || closest.call(target, 'a[href], button, summary') || !completeOf.call(target) || !(naturalWidthOf.call(target) > 0)) {
+      return;
+    }
+
+    event.preventDefault();
+    var overlay = ensureImageZoom();
+    setImageSrc.call(zoomImage, currentSrcOf.call(target));
+    setImageAlt.call(zoomImage, getImageAlt.call(target));
+    setAttribute.call(overlay, 'data-visible', '');
+  }
+
+  function onZoomKey(event) {
+    if (event.key === 'Escape' && zoomOverlay && getAttribute.call(zoomOverlay, 'data-visible') !== null) {
+      event.stopPropagation();
+      hideImageZoom();
+    }
+  }
+
   // 원본의 line번 줄(1부터)이 든 블록을 화면 가운데쯤에 보여 준다 (01 F-35, 02 §17.25). 줄 번호가 line 이하인 블록 중 가장 큰 것이
   // 그 줄이 든 블록이다 — 문서 순서대로 커진다고 가정하지 않는다(각주는 정의가 어디 있든 문서 끝에 그려진다).
   // 그런 블록이 없으면 비율로 스크롤한다.
@@ -562,8 +636,9 @@
       return;
     }
 
-    // 본문이나 테마가 바뀌었다 — 단추가 붙어 있던 블록은 없어졌거나 자리가 바뀌었다
+    // 본문이나 테마가 바뀌었다 — 단추가 붙어 있던 블록은 없어졌거나 자리가 바뀌었다. 크게 보던 그림도 다른 문서의 것이다
     hideCopyButton();
+    hideImageZoom();
 
     var theme = currentTheme();
     var targets = collectTargets(content);
@@ -608,6 +683,8 @@
   listen.call(window, 'mousedown', onHistoryButton, true);
   listen.call(window, 'mouseup', onHistoryButton, true);
   listen.call(window, 'click', onCopyClick, true);
+  listen.call(window, 'click', onImageClick, true);
+  listen.call(window, 'keydown', onZoomKey, true);
   listen.call(window, 'mouseover', onCopyHover, { capture: true, passive: true });
   listen.call(window, 'resize', hideCopyButton, { passive: true });
 

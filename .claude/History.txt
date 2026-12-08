@@ -510,3 +510,13 @@ A: DocumentPolishTests 3개 실행 → 글자 수·되살리기 통과, 복사 �
 Q: "오늘 버전을 안올렸나?" → 1.6.0 준비, "이번엔 메인에 바로 푸시하자"
 A: Directory.Build.props 1.6.0, release-notes.md 1.6.0 절(F-47~F-50, 11-8 수정), README 버전 문단, docs/manual.md(알림 상자 문법·코드 복사 단추·
    상태 표시줄 글자 수·비정상 종료 뒤 되살리기·recovery 폴더·릴리즈 노트 표), help.md §8 알림 상자 예시. 01 F-12, 05 Phase 28.
+
+[2026-12-06 16:10]
+Q: (1.6.0 push 뒤 CI 결과 확인)
+A: 실행 47621116775 build-test·release 성공, Release v1.6.0(설치 파일·manual_1.6.0.md). 05-tasks 28-1·Phase 28 ✅.
+
+[2026-12-08 14:48]
+Q: 새 기능 — 탭 우클릭 파일 이름 바꾸기, 탭 보다가 돌아오면 화면 유지, 분할 보기 / 추가: 탭을 메뉴·창 밖 끌기로 새 창에서 열기 / 추가: 그림 클릭하면 확대
+A: 분할 보기·화면 유지는 사용자가 취소. F-51 탭 이름 바꾸기(RenameTabCommand, 경로 기준 RenameFileAsync), F-52 탭을 새 창으로(--new-window·--at, IShellLauncher.OpenInNewWindow,
+   MainViewModel.NewWindow.cs, MainWindow.TabDrag 창 밖 놓기·Esc 취소, WindowFitter.MoveTo/GetBounds, App), F-53 그림 크게 보기(viewer.js·viewer.css).
+   단위 테스트 1,684개 통과, 코드 리뷰 반영. 문서 01·02·03·05, docs/manual.md. 실제 앱 확인(29-2·29-3) 남음.

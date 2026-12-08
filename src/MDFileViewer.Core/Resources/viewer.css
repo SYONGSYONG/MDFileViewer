@@ -352,6 +352,38 @@ body > button.copy-code:focus-visible {
 .markdown-body img {
   max-width: 100%;
   height: auto;
+  cursor: zoom-in;
+}
+
+/* 링크·단추·접기 제목 안의 그림은 누르면 그쪽 동작을 한다 — 크게 보기 커서를 보이지 않는다 (01 F-53) */
+.markdown-body a[href] img,
+.markdown-body button img,
+.markdown-body summary img {
+  cursor: pointer;
+}
+
+/* 그림 크게 보기 (01 F-53, 03 §6.5). viewer.js가 하나만 만들어 본문 밖(body 끝)에 둔다. 바탕은 두 테마에서 같다 —
+   그림이 주인공이고, 밝은 바탕이면 흰 그림의 경계가 사라진다. 그림은 여백 안에 비율을 지켜 가득 맞춘다(작은 그림도 키운다) */
+body > div.image-zoom {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  box-sizing: border-box;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.85);
+  cursor: zoom-out;
+  display: none;
+}
+
+body > div.image-zoom[data-visible] {
+  display: block;
+}
+
+body > div.image-zoom > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
 /* ── 각주: 본문 끝 구분선 아래 작은 글자 ───────────────────── */
@@ -459,6 +491,12 @@ body > button.copy-code:focus-visible {
   body > button.copy-code,
   body > button.copy-code[data-visible],
   body > button.copy-code[data-state] {
+    display: none;
+  }
+
+  /* 크게 보기도 화면에서만 쓴다 (01 F-53) */
+  body > div.image-zoom,
+  body > div.image-zoom[data-visible] {
     display: none;
   }
 

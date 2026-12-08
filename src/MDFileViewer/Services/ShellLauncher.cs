@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using MDFileViewer.Core.Abstractions;
+using MDFileViewer.Core.Models;
 using MDFileViewer.Core.Services;
 
 namespace MDFileViewer.Services;
@@ -52,4 +53,24 @@ public sealed class ShellLauncher : IShellLauncher
 
     // 클립보드는 다른 프로그램이 잠깐 잡고 있으면 실패한다(COMException) — 호출자(RunShell)가 상태 표시줄로 알린다
     public void CopyToClipboard(string text) => System.Windows.Clipboard.SetText(text);
+
+    // 이 exe를 다시 실행한다(01 F-52). 인수는 목록으로 넘겨 경로의 공백·따옴표를 셸이 다르게 나누지 않게 한다.
+    // md 파일의 절대 경로만 받는다 — 옵션처럼 보이는 글자(`--register`)가 경로 자리에 들어가 다른 동작을 하지 않게
+    public void OpenInNewWindow(string filePath, PixelPoint position)
+    {
+        // 없어진 파일이면 새 창이 빈 채로 뜨고 이 창의 탭만 닫힌다 — 띄우기 전에 막는다
+        if (!Path.IsPathFullyQualified(filePath) || !MarkdownPath.HasMarkdownExtension(filePath) || !File.Exists(filePath))
+        {
+            throw new ArgumentException("새 창으로 열 수 없는 경로입니다.", nameof(filePath));
+        }
+
+        var executable = Environment.ProcessPath ?? throw new InvalidOperationException("실행 파일 경로를 알 수 없습니다.");
+        var startInfo = new ProcessStartInfo(executable) { UseShellExecute = false };
+        foreach (var argument in CommandLineParser.BuildNewWindowArguments(filePath, position))
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+
+        using var process = Process.Start(startInfo);
+    }
 }

@@ -532,6 +532,7 @@ md 파일을 두 번 눌렀을 때 이 앱으로 열리게 한다. §8.1(우클�
 
 ```
 MDFileViewer.exe [<폴더 또는 md 파일 경로>]
+MDFileViewer.exe --new-window [--at=<X>,<Y>] <md 파일 경로>
 MDFileViewer.exe --register
 MDFileViewer.exe --unregister
 MDFileViewer.exe --associate
@@ -541,6 +542,7 @@ MDFileViewer.exe --unassociate
 - 해석 결과는 `StartupRequest`: `None` / `OpenFolder(path)` / `OpenFile(path)` / `Register` / `Unregister` / `Associate` / `Unassociate` / `InvalidPath(raw)`.
 - `--associate`/`--unassociate`(§8.5)도 `--register`/`--unregister`처럼 메인 창 없이 처리하고 종료 코드(0 성공, 1 실패)로 끝낸다. `--silent`도 같다.
 - 보정 규칙: 앞뒤 따옴표 제거 → `X:"` 형태는 `X:\`로 바꿈 → `Path.GetFullPath`로 절대 경로화.
+- `--new-window`·`--at=X,Y`(01 F-52)는 요청 종류를 바꾸지 않는 꼬리표다 — `CommandLineParseResult.IsNewWindow`·`WindowPosition`. `--at`의 값이 정수 두 개가 아니면 버린다(`IgnoredArguments`). §17.35.
 - 알 수 없는 옵션(`--`로 시작)과 두 번째 이후 경로는 쓰지 않고 `IgnoredArguments`로 돌려준다(호출자가 로그에 남긴다).
 - md가 아닌 파일 경로를 받으면 실패로 끝내지 않고 그 파일이 있는 폴더를 연다(`OpenFolder`). 탐색기 메뉴는 md 파일에만 붙으므로 손으로 넘긴 경우뿐이다.
 - 해석은 경로 존재 확인(`Directory.Exists`·`File.Exists`)을 하므로, 끊긴 UNC 경로에서는 오래 걸릴 수 있다. 앱은 UI 스레드 밖에서 해석한다(Phase 4).
@@ -1857,6 +1859,37 @@ WebView2의 찾기 API(`CoreWebView2.Find`)를 기본 찾기 창 없이 쓰고, 
 - **비용:** 입력마다 대기 타이머를 다시 거는 것(`Debouncer.Trigger`)이 약 0.4µs. 시작할 때 백업 폴더 훑기는 폴더가 없으면 약 0.3ms, 비어 있으면 약 1.4ms(스레드 풀, 창·첫 문서 뒤).
 - **보안:** 백업은 사용자 프로필(`%LOCALAPPDATA%`) 안이라 같은 사용자만 읽는다. 문서 내용이 디스크에 한 벌 더 생기는 것은 01 F-50의 목적 자체다.
 
+### 17.35 탭 이름 바꾸기, 탭을 새 창으로, 그림 크게 보기 (01 F-51~F-53, 2026-12-08)
+
+새 패키지 없음.
+
+**F-51 탭 이름 바꾸기.** `MainViewModel.RenameTabCommand`(`RelayCommand<DocumentTabViewModel>`). 트리의 `RenameFileCommand`와 같은 흐름
+`RenameFileAsync(oldPath, …)`를 쓴다 — 노드를 받던 것을 경로를 받게 바꿨다. 이름을 바꾼 뒤 트리는 노드의 부모 대신 `ReloadFolderAsync(폴더)`로
+다시 읽는다(같은 폴더가 즐겨찾기 아래에도 보일 수 있다). 다시 고르는 것: 트리에서 바꿨으면 바뀐 파일, 탭에서 바꿨으면 바꾸기 전에 트리에서
+고른 md 파일(그것이 바뀐 파일이면 새 경로). 테스트: `MainViewModelTabWindowTests`.
+
+**F-52 탭을 새 창으로.**
+- 명령줄(§9): `--new-window`(창 하나로 열기의 넘기기를 건너뜀)와 `--at=X,Y`(새 창 왼쪽 위, 화면 물리 픽셀 정수). `CommandLineParseResult.IsNewWindow`·
+  `WindowPosition`(`PixelPoint?`, 물리 픽셀). 인수 만들기는 `CommandLineParser.BuildNewWindowArguments(path, position)` — 해석과 한곳에 둬 왕복을 테스트한다.
+- `IShellLauncher.OpenInNewWindow(filePath, position)` — `ShellLauncher`는 `Environment.ProcessPath`를 `ProcessStartInfo.ArgumentList`로 실행한다
+  (인수 문자열을 만들지 않아 따옴표 해석 차이가 없다). 절대 경로인 md 파일이 아니면 `ArgumentException`.
+- `MainViewModel.MoveTabToNewWindow(tab, position)`: 변경 있음이면 안내(`NewWindowUnsavedMessage`)만, 띄우기에 실패하면 로그·상태 표시줄
+  (`NewWindowFailed`)만, 성공하면 `RemoveTabAsync`(묻지 않는다 — 변경이 없다).
+- 창(`MainWindow.TabDrag.cs`): 끄는 동안 포인터가 창 밖이면 순서를 바꾸지 않는다. 버튼을 뗄 때 끌고 있었고 포인터가 창 밖이면
+  `PointToScreen`(물리 픽셀)을 넘겨 옮긴다. 메뉴는 창 왼쪽 위 + 32px.
+- 시작(`App`): `IsNewWindow`면 `TryHandOverAsync`가 넘기지 않는다. `WindowPosition`이 있으면 보통 크기로 띄우고 `SourceInitialized`에서
+  `WindowFitter.MoveTo`(SetWindowPos, 크기·Z 순서 유지) 뒤 `FitToWorkArea`로 모니터 안에 맞춘다.
+- 테스트: `CommandLineParserTests`(새 옵션·왕복·잘못된 `--at`), `MainViewModelTabWindowTests`.
+- 리뷰 반영(2026-12-08, csharp-reviewer): 창 안·밖은 `DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)`(보이지 않는 크기 조절 테두리 제외, 실패하면 `GetWindowRect`),
+  끄는 중 `Esc`는 `TryCancelTabDragWithEscape`, `ShellLauncher`는 파일이 없으면 띄우지 않는다, `--new-window` 창은 닫을 때 `Window`를 파일의 값으로 둔다(`_isNewWindowLaunch`).
+  F-51 다시 고르기는 바꾼 폴더 안의 선택만(폴더면 `Tree.RevealAsync`). 남긴 것: 시작 성공 주고받기(HIGH — 알려진 한계로 01 F-52), 배율이 다른 모니터로 띄울 때의 크기(MEDIUM — 실제 확인 29-2).
+
+**F-53 그림 크게 보기.** 복사 단추(§17.34)처럼 요소 하나(`div.image-zoom` + 안의 `img`)를 처음 쓸 때 만들어 `body` 끝(본문 밖)에 둔다 — 본문을
+넣을 때 하는 일은 없다. `window`의 `click`(캡처) 하나가 왼쪽 버튼·보조 키 없음·`#content` 안의 `img`·`a[href]` 밖·읽은 그림(`complete`, `naturalWidth > 0`)일 때
+`currentSrc`를 넣어 보이고 `preventDefault`. 크게 보기 위 클릭, `keydown` `Escape`, `renderDiagrams`(본문·테마가 바뀔 때)가 닫는다. 크게 보기의 `wheel`은
+`preventDefault`(뒤 문서가 스크롤되지 않게, `Ctrl+휠`은 막지 않는다). 닫는 클릭은 `stopImmediatePropagation`, 닫는 `Esc`는 `stopPropagation`. `a[href], button, summary` 안의 그림은 열지 않는다. CSS: `position: fixed; inset: 0`, 어두운 바탕, 그림은 `object-fit: contain`으로 여백 24px 안에 가득.
+`@media print`에서 숨긴다. 내보내기는 본문 복사본이라 들어가지 않는다. 테스트: `ViewerTemplateTests.Features`.
+
 ## 변경 이력
 
 - 2026-11-17: 최초 작성 — 스택, 의존성(승인 3·요청 4), 구조, 렌더링 안 A/B, 셸 통합 레지스트리, 설정 스키마, PoC 6건, 테스트 전략.
@@ -1929,3 +1962,5 @@ WebView2의 찾기 API(`CoreWebView2.Find`)를 기본 찾기 창 없이 쓰고, 
 - 2026-12-05: 트리 자동 스크롤 — 선택을 맞춘 뒤 앱이 한가해질 때 한 번 더 맞춘다(가상화 패널의 늦은 재측정이 고른 행을 화면 밖으로 밀던 간헐 결함, 05 11-8).
 - 2026-12-06: §17.34 알림 상자·코드 복사 단추·글자 수·편집 내용 백업(01 F-47~F-50), §12 상수 3개.
 - 2026-12-06: §17.34 성능 기준 반영 — 복사 단추 하나를 옮겨 쓰기(본문 DOM을 고치지 않음), 글자 수는 표시 뒤·한 번에 하나, 측정값. 리뷰 반영(종료 순서·대기 상한, 되살린 뒤 즉시 백업, Keep 실패 보존, 빈 세션 정리, innerText). §12 `RecoveryShutdownWait`.
+- 2026-12-08: §17.35 탭 이름 바꾸기·탭을 새 창으로(`--new-window`·`--at`)·그림 크게 보기 (01 F-51~F-53), §9 명령줄.
+- 2026-12-08: §17.35 코드 리뷰 반영(DWM 창 틀, `Esc` 끌기 취소, 떼어 낸 창 자리, 다시 고르기 범위, 크게 보기 이벤트).

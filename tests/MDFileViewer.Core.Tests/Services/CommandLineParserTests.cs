@@ -233,4 +233,66 @@ public sealed class CommandLineParserTests
         Assert.Equal(new StartupRequest.OpenFolder(first), result.Request);
         Assert.Equal(["--verbose", second], result.IgnoredArguments);
     }
+
+    [Fact]
+    public void Parse_NewWindowWithPosition_KeepsFileRequestAndTags()
+    {
+        // Arrange — 01 F-52: 탭을 새 창으로 옮길 때 앱이 넘기는 인수
+        using var temp = new TempDirectory();
+        var file = temp.CreateFile("guide.md");
+
+        // Act
+        var result = CommandLineParser.Parse(["--new-window", "--at=-1200,340", file], Environment.CurrentDirectory);
+
+        // Assert
+        Assert.Equal(new StartupRequest.OpenFile(file), result.Request);
+        Assert.True(result.IsNewWindow);
+        Assert.Equal(new PixelPoint(-1200, 340), result.WindowPosition);
+        Assert.Empty(result.IgnoredArguments);
+    }
+
+    [Fact]
+    public void Parse_WithoutNewWindow_HasNoTags()
+    {
+        // Act
+        var result = CommandLineParser.Parse([], Environment.CurrentDirectory);
+
+        // Assert
+        Assert.False(result.IsNewWindow);
+        Assert.Null(result.WindowPosition);
+    }
+
+    [Theory]
+    [InlineData("--at=")]
+    [InlineData("--at=10")]
+    [InlineData("--at=a,b")]
+    [InlineData("--at=1,2,3")]
+    [InlineData("--at=1.5,2")]
+    public void Parse_MalformedPosition_IsIgnored(string option)
+    {
+        // Act
+        var result = CommandLineParser.Parse(["--new-window", option], Environment.CurrentDirectory);
+
+        // Assert
+        Assert.True(result.IsNewWindow);
+        Assert.Null(result.WindowPosition);
+        Assert.Equal([option], result.IgnoredArguments);
+    }
+
+    [Fact]
+    public void BuildNewWindowArguments_RoundTripsThroughParse()
+    {
+        // Arrange — 만드는 쪽과 해석하는 쪽이 어긋나지 않게 왕복한다
+        using var temp = new TempDirectory();
+        var file = temp.CreateFile("안내 문서.md");
+
+        // Act
+        var arguments = CommandLineParser.BuildNewWindowArguments(file, new PixelPoint(15, -40));
+        var result = CommandLineParser.Parse(arguments, Environment.CurrentDirectory);
+
+        // Assert
+        Assert.Equal(new StartupRequest.OpenFile(file), result.Request);
+        Assert.True(result.IsNewWindow);
+        Assert.Equal(new PixelPoint(15, -40), result.WindowPosition);
+    }
 }

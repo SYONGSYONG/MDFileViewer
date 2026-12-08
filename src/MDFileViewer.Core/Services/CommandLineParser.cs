@@ -1,3 +1,4 @@
+using System.Globalization;
 using MDFileViewer.Core.Models;
 
 namespace MDFileViewer.Core.Services;
@@ -11,6 +12,9 @@ public static class CommandLineParser
     private const string AssociateOption = "--associate";
     private const string UnassociateOption = "--unassociate";
     private const string SilentOption = "--silent";
+    private const string NewWindowOption = "--new-window";
+    private const string PositionOptionPrefix = "--at=";
+    private const char PositionSeparator = ',';
     private const char Quote = '"';
 
     /// <param name="arguments">프로그램 이름을 뺀 인수.</param>
@@ -22,12 +26,31 @@ public static class CommandLineParser
         string? pathArgument = null;
         var ignored = new List<string>();
         var isSilent = false;
+        var isNewWindow = false;
+        PixelPoint? position = null;
 
         foreach (var argument in arguments)
         {
             if (argument.Equals(SilentOption, StringComparison.OrdinalIgnoreCase))
             {
                 isSilent = true;
+                continue;
+            }
+
+            if (argument.Equals(NewWindowOption, StringComparison.OrdinalIgnoreCase))
+            {
+                isNewWindow = true;
+                continue;
+            }
+
+            if (argument.StartsWith(PositionOptionPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                position = ParsePosition(argument[PositionOptionPrefix.Length..]);
+                if (position is null)
+                {
+                    ignored.Add(argument);
+                }
+
                 continue;
             }
 
@@ -64,7 +87,30 @@ public static class CommandLineParser
         // 등록·해제 옵션은 창을 띄우지 않는 별도 동작이라 경로보다 우선한다
         var request = optionRequest
             ?? (pathArgument is null ? new StartupRequest.None() : ResolvePath(pathArgument, currentDirectory));
-        return new CommandLineParseResult(request, ignored, isSilent);
+        return new CommandLineParseResult(request, ignored, isSilent, isNewWindow, position);
+    }
+
+    /// <summary>
+    /// 탭을 새 창으로 옮길 때(01 F-52) 새 프로세스에 줄 인수. 해석(<see cref="Parse"/>)과 한곳에 두어 둘이 어긋나지 않게 한다.
+    /// 경로는 따로 된 인수 하나다 — 호출자는 인수 목록으로 넘기고 한 문자열로 잇지 않는다.
+    /// </summary>
+    public static IReadOnlyList<string> BuildNewWindowArguments(string filePath, PixelPoint position)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+        var at = string.Create(
+            CultureInfo.InvariantCulture, $"{PositionOptionPrefix}{position.X}{PositionSeparator}{position.Y}");
+        return [NewWindowOption, at, filePath];
+    }
+
+    // "X,Y" — 부호 있는 정수 두 개(모니터가 주 모니터 왼쪽·위에 있으면 음수다). 아니면 null
+    private static PixelPoint? ParsePosition(string value)
+    {
+        var parts = value.Split(PositionSeparator);
+        return parts.Length == 2
+            && int.TryParse(parts[0], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var x)
+            && int.TryParse(parts[1], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var y)
+                ? new PixelPoint(x, y)
+                : null;
     }
 
     private static StartupRequest? ParseOption(string argument)

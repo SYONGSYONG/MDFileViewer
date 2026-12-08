@@ -16,8 +16,12 @@ internal static class WindowFitter
     private const uint MonitorDefaultToNearest = 2;
 
     // SetWindowPos — Z 순서와 활성 창은 바꾸지 않는다(창은 아직 보이지 않는다)
+    private const uint SetWindowPosNoSize = 0x0001;
     private const uint SetWindowPosNoZOrder = 0x0004;
     private const uint SetWindowPosNoActivate = 0x0010;
+
+    // DwmGetWindowAttribute — DWMWA_EXTENDED_FRAME_BOUNDS(보이는 창 틀)
+    private const int DwmExtendedFrameBounds = 9;
 
     // 배율 100%의 DPI
     private const double DefaultDpi = 96;
@@ -59,6 +63,33 @@ internal static class WindowFitter
             : FailureWithCode(nameof(SetWindowPos));
     }
 
+    /// <summary>
+    /// 창의 왼쪽 위를 화면의 그 점(물리 픽셀)으로 옮긴다 — 탭을 끌어 놓은 자리에 새 창을 띄울 때(01 F-52). 크기는 그대로 둔다.
+    /// <see cref="FitToWorkArea"/>보다 먼저 불러 모니터 밖으로 나간 부분을 그쪽이 맞추게 한다.
+    /// </summary>
+    /// <returns>실패하면 실패한 Win32 함수 이름, 성공하면 null.</returns>
+    public static string? MoveTo(Window window, PixelPoint topLeft)
+    {
+        var handle = new WindowInteropHelper(window).Handle;
+        var flags = SetWindowPosNoSize | SetWindowPosNoZOrder | SetWindowPosNoActivate;
+        return SetWindowPos(handle, 0, topLeft.X, topLeft.Y, 0, 0, flags) ? null : FailureWithCode(nameof(SetWindowPos));
+    }
+
+    /// <summary>
+    /// 보이는 창(제목 표시줄·테두리 포함)의 화면 사각형(물리 픽셀). 읽지 못하면 null. GetWindowRect는 Windows 10·11에서 보이지 않는
+    /// 크기 조절 테두리(7~8px)까지 넣는다 — 창 바로 바깥에 놓은 것을 창 안으로 보지 않게 DWM의 보이는 틀을 먼저 쓴다.
+    /// </summary>
+    public static PixelRect? GetBounds(Window window)
+    {
+        var handle = new WindowInteropHelper(window).Handle;
+        if (DwmGetWindowAttribute(handle, DwmExtendedFrameBounds, out var frame, Marshal.SizeOf<NativeRect>()) == 0)
+        {
+            return frame.ToPixelRect();
+        }
+
+        return GetWindowRect(handle, out var rect) ? rect.ToPixelRect() : null;
+    }
+
     private static string FailureWithCode(string function) => $"{function} (오류 {Marshal.GetLastPInvokeError()})";
 
     [StructLayout(LayoutKind.Sequential)]
@@ -84,6 +115,9 @@ internal static class WindowFitter
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetWindowRect(nint windowHandle, out NativeRect rect);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(nint windowHandle, int attribute, out NativeRect value, int size);
 
     [DllImport("user32.dll")]
     private static extern nint MonitorFromWindow(nint windowHandle, uint flags);

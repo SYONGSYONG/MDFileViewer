@@ -301,6 +301,12 @@ public static class UiText
     public const string MoveTabLeft = "왼쪽으로 이동";
     public const string MoveTabRight = "오른쪽으로 이동";
 
+    // 탭을 새 창으로 옮기기 (01 F-52)
+    public const string OpenInNewWindow = "새 창으로 열기";
+    public const string NewWindowTitle = "새 창으로 열기";
+    public const string NewWindowUnsavedMessage = "저장하지 않은 변경이 있는 문서입니다. 먼저 저장한 뒤 새 창으로 옮기세요.";
+    public const string NewWindowFailed = "새 창을 열지 못했습니다.";
+
     // 도움말·정보·탐색기 메뉴 (01 F-12·F-13, 03 §2.4·§3·§10.2)
     public const string HelpWindowTitle = "Markdown 문법 도움말";
     public const string HelpContentsName = "목차";

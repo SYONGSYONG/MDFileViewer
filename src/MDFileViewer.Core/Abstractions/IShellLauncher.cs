@@ -1,3 +1,5 @@
+using MDFileViewer.Core.Models;
+
 namespace MDFileViewer.Core.Abstractions;
 
 /// <summary>앱 밖으로 넘기는 동작 (01 F-05). 로컬 파일은 실행하지 않는다.</summary>
@@ -14,4 +16,10 @@ public interface IShellLauncher
 
     /// <summary>글자를 클립보드에 넣는다("경로 복사").</summary>
     void CopyToClipboard(string text);
+
+    /// <summary>
+    /// 이 앱을 새 창으로 실행해 md 파일을 연다(01 F-52 탭을 새 창으로). 창 하나로 열기와 상관없이 새 창이다.
+    /// <paramref name="position"/>은 새 창의 왼쪽 위(화면 물리 픽셀). 실행하지 못하면 예외.
+    /// </summary>
+    void OpenInNewWindow(string filePath, PixelPoint position);
 }
