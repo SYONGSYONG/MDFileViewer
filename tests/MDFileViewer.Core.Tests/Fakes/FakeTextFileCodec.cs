@@ -9,7 +9,19 @@ internal sealed class FakeTextFileCodec : ITextFileCodec
     private readonly Dictionary<string, Func<TextFileContent>> _files = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, HeldCall<TextFileContent>> _held = new(StringComparer.OrdinalIgnoreCase);
 
+    // 폴더 검색이 여러 파일을 함께 읽는다 — 읽기에서 바뀌는 것(기록·붙잡기)을 잠근다
+    private readonly Lock _readGate = new();
+
     public List<string> Reads { get; } = [];
+
+    /// <summary>이 경로를 읽기 시작했다. 읽기가 다른 스레드에서 이어지는 동안 물어도 된다.</summary>
+    public bool HasRead(string path)
+    {
+        lock (_readGate)
+        {
+            return Reads.Contains(path, StringComparer.OrdinalIgnoreCase);
+        }
+    }
 
     public void SetFile(string path, string text, TextEncodingKind encoding = TextEncodingKind.Utf8, bool hasDecodingErrors = false) =>
         _files[path] = () => new TextFileContent(text, new TextFileFormat(encoding, LineEnding.CrLf), hasDecodingErrors);
@@ -38,14 +50,22 @@ internal sealed class FakeTextFileCodec : ITextFileCodec
 
     public async Task<TextFileContent> ReadAsync(string path, CancellationToken cancellationToken)
     {
-        Reads.Add(path);
-        if (_held.Remove(path, out var held))
+        HeldCall<TextFileContent>? held;
+        Func<TextFileContent>? read;
+        lock (_readGate)
+        {
+            Reads.Add(path);
+            _held.Remove(path, out held);
+            _files.TryGetValue(path, out read);
+        }
+
+        if (held is not null)
         {
             return await held.Enter(cancellationToken);
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        return _files.TryGetValue(path, out var read) ? read() : throw new FileNotFoundException("등록하지 않은 경로", path);
+        return read is not null ? read() : throw new FileNotFoundException("등록하지 않은 경로", path);
     }
 
     public List<(string Path, string Text, TextFileFormat Format)> Writes { get; } = [];

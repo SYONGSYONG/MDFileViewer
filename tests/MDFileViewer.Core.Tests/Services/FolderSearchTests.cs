@@ -155,6 +155,62 @@ public sealed class FolderSearchTests
     }
 
     [Fact]
+    public async Task SearchAsync_SlowFile_ReadsNextFilesMeanwhileAndKeepsFileOrder()
+    {
+        // Arrange — 첫 파일의 읽기를 붙잡는다(응답이 느린 네트워크 드라이브)
+        var slow = _codec.Hold(Guide);
+
+        // Act
+        var search = SearchAsync("설치");
+        await slow.WaitUntilStartedAsync();
+        await WaitUntilAsync(() => _codec.HasRead(Setup) && _codec.HasRead(Empty));
+        slow.Complete(FakeTextFileCodec.Content("설치 먼저"));
+        var updates = await search;
+
+        // Assert — 뒤 파일들을 그사이 읽었어도 결과는 파일 순서대로 나온다
+        Assert.Equal([Guide, Setup], updates.Where(update => update.File is not null).Select(update => update.File!.FilePath));
+    }
+
+    [Fact]
+    public async Task SearchAsync_SlowFinder_ReportsFilesAlreadySearched()
+    {
+        // Arrange — 첫 파일을 낸 뒤 폴더 훑기가 멈춘다
+        _finder.PauseAfter = 1;
+        var enumerator = Create().SearchAsync(new FolderSearchQuery(Docs, "설치", false), CancellationToken.None).GetAsyncEnumerator();
+
+        // Act
+        var hasFirst = await enumerator.MoveNextAsync();
+
+        // Assert — 남은 경로를 기다리지 않고 찾은 것부터 낸다
+        Assert.True(hasFirst);
+        Assert.Equal(Guide, enumerator.Current.File?.FilePath);
+        _finder.Gate.SetResult();
+        while (await enumerator.MoveNextAsync())
+        {
+        }
+
+        await enumerator.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task SearchAsync_ConsumerStopsEarly_AbandonsReadsInFlight()
+    {
+        // Arrange — 둘째 파일의 읽기는 취소되기 전에는 끝나지 않는다
+        _codec.Hold(Setup);
+        string? first = null;
+
+        // Act — 첫 결과만 받고 그만둔다. 남은 읽기를 취소하지 않으면 정리하며 기다리다 여기서 멈춘다
+        await foreach (var update in Create().SearchAsync(new FolderSearchQuery(Docs, "설치", false), CancellationToken.None))
+        {
+            first = update.File?.FilePath;
+            break;
+        }
+
+        // Assert
+        Assert.Equal(Guide, first);
+    }
+
+    [Fact]
     public async Task SearchAsync_Cancelled_Throws()
     {
         using var cancellation = new CancellationTokenSource();
@@ -166,6 +222,16 @@ public sealed class FolderSearchTests
                 await cancellation.CancelAsync();
             }
         });
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+        while (!condition())
+        {
+            Assert.True(DateTime.UtcNow < deadline, "조건을 기다리다 시간이 다 됐습니다.");
+            await Task.Delay(10);
+        }
     }
 
     private FolderSearch Create() => new(_finder, _codec, path => _lengths.GetValueOrDefault(path, 1));

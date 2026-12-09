@@ -1538,7 +1538,7 @@ WebView2의 찾기 API(`CoreWebView2.Find`)를 기본 찾기 창 없이 쓰고, 
   (2만 개에서도 문자열 비교뿐이라 UI 스레드에서 한다).
 - **`QuickOpenViewModel`:** 열기(범위 폴더를 받아 모으기 시작)·닫기(모으기 취소)·입력·고른 줄 이동·고르기. 고르면 `MainViewModel`이
   `NavigateToFileAsync`(고정 탭)로 연다. 모은 파일은 창을 닫으면 버린다 — 다음에 열 때 다시 모은다(그사이 파일이 바뀔 수 있고, 캐시 무효화를 두지 않는다).
-- **내용 검색 — `IFolderSearch`(Core `FolderSearch`):** `IMarkdownFileFinder`로 파일을 모아 하나씩 `ITextFileCodec`으로 읽고(인코딩 판별은
+- **내용 검색 — `IFolderSearch`(Core `FolderSearch`):** `IMarkdownFileFinder`로 파일을 모아 `ITextFileCodec`으로 읽고(`SearchParallelFiles`개까지 함께 읽되 결과는 파일 순서대로 낸다 — 2026-12-09, 성능. 전체 상한의 남은 몫이 파일 하나의 상한보다 적으면 앞 파일이 끝날 때까지 새 파일을 시작하지 않아 상한 처리는 하나씩 읽을 때와 같다. 인코딩 판별은
   문서 열기와 같다) `TextSearch.FindAll`(F-28의 것, 상한 인수 `maxCount` 추가)로 찾는다. 결과는 파일 단위(`FolderSearchFileResult` — 경로,
   찾은 곳들, 전체 줄 수)를 담은 `FolderSearchUpdate`(+ 그때까지 건너뛴 파일 수, 일부만 모았는지)로 `IAsyncEnumerable`에 내고, 끝에 파일 없는
   소식을 한 번 더 낸다. 찾은 곳 하나가 결과 한 줄이다(한 줄에 두 번 나오면 두 줄 — "n곳"과 줄 수가 같다). 파일 하나를 읽고 찾는 일은

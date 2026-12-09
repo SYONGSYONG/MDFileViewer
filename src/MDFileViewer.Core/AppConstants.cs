@@ -251,6 +251,12 @@ public static class AppConstants
     /// <summary>폴더 안 내용 검색이 파일 하나에서 모으는 곳의 상한 (01 F-31).</summary>
     public const int SearchMaxMatchesPerFile = 200;
 
+    /// <summary>
+    /// 폴더 안 내용 검색이 함께 읽고 찾는 파일 수 (02 §17.21). 파일 하나씩 기다리면 읽기 지연(네트워크 드라이브·첫 읽기)이 그대로 쌓인다.
+    /// 결과는 찾은 순서가 아니라 파일 순서대로 낸다.
+    /// </summary>
+    public const int SearchParallelFiles = 4;
+
     /// <summary>검색 결과 줄의 미리보기 (01 F-31): 찾은 곳 앞에 보여 주는 글자 수와 전체 길이의 상한.</summary>
     public const int SearchPreviewLead = 30;
 
