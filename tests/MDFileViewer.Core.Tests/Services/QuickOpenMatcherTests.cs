@@ -87,6 +87,35 @@ public sealed class QuickOpenMatcherTests
         Assert.Equal(7, matches.TotalCount);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("doc")]
+    [InlineData("guide")]
+    [InlineData("a b")]
+    public void Match_ManyMatches_KeepsOnlyTheFirstOnesInFullSortOrder(string query)
+    {
+        // Arrange — 앞의 몇 개만 쥐고 고르므로, 모두 정렬해 자른 것과 같은지 본다(대소문자만 다른 경로·같은 길이·같은 순위가 섞인다)
+        string[] names = ["guide", "Guide", "a-guide", "b", "doc", "Doc", "notes"];
+        var relativePaths = Enumerable.Range(0, 500)
+            .Select(index => $@"{names[index % names.Length]}\{names[(index / 7) % names.Length]}{index % 13}.md")
+            .ToArray();
+        var items = Items(relativePaths);
+        var terms = query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var expected = items
+            .Where(item => terms.All(term => item.RelativePath.Contains(term, StringComparison.OrdinalIgnoreCase)))
+            .OrderBy(item => terms.Length == 0 ? 0 : item.FileName.StartsWith(terms[0], StringComparison.OrdinalIgnoreCase) ? 0 : item.FileName.Contains(terms[0], StringComparison.OrdinalIgnoreCase) ? 1 : 2)
+            .ThenBy(item => terms.Length == 0 ? 0 : item.RelativePath.Length)
+            .ThenBy(item => item.RelativePath, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        // Act
+        var matches = QuickOpenMatcher.Match(items, query, Max);
+
+        // Assert
+        Assert.Equal(expected.Count, matches.TotalCount);
+        Assert.Equal(expected.Take(Max).Select(item => item.FullPath), matches.Items.Select(item => item.FullPath));
+    }
+
     [Fact]
     public void Match_NoMatch_ReturnsEmpty()
     {
