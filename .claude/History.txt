@@ -546,3 +546,10 @@ Q: 속도 최적화할 만한 것 찾기 → 1(뷰어 스크립트 한글 이스
 A: ViewerScriptBuilder.Literal을 UnsafeRelaxedJsonEscaping + U+2028·U+2029 직접 이스케이프로 — 한글 문서 스크립트 약 4.5배 축소.
    MarkdownRenderer.RenderBody(…, out needsHighlight), CodeHighlighter.TryGetCached(…, out canHighlight)·문법 없는 언어 기억,
    DocumentViewModel은 새로 입힐 블록이 없으면 2단계를 시작하지 않음. 테스트 추가(ViewerScriptBuilderTests, MarkdownHighlightTests). 02 §6.2·§17.13.
+
+[2026-12-09]
+Q: 속도 최적화 4~6 추천 순서대로(4 폴더 검색 병렬, 6 스크롤 동기화, 5 빠른 열기)
+A: 4) FolderSearch가 SearchParallelFiles(4)개까지 함께 읽고 결과는 파일 순서대로, 훑는 동안 끝난 파일부터 냄. 남은 몫이 파일 상한보다 적으면
+   새 파일을 시작하지 않아 상한 처리는 예전과 같음. 취소·찾기 실패 차례도 예전과 같게. FakeTextFileCodec 읽기 잠금, 테스트 3개 추가.
+   6) viewer.js 줄 번호 블록 목록을 본문이 바뀔 때만(renderDiagrams·MutationObserver) 만들고 이분 탐색 — Chromium에서 옛 방식과 1,200번 같음, 2만 블록 5.4→0.6ms.
+   5) QuickOpenMatcher가 앞 50개만 더미로 고름 — 옛 구현과 9천 번 같음, 2만 파일 10~13→0.5~0.8ms. 디바운스는 넣지 않음. 02 §17.21·§17.26.
