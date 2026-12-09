@@ -16,6 +16,17 @@ namespace MDFileViewer.Core.Services;
 /// </remarks>
 public static class ViewerScriptBuilder
 {
+    // 아래 정적 속성 초기화(ExportHtml)가 Literal을 부르므로 맨 앞에 둔다(정적 필드는 선언 순서대로 초기화된다).
+    // 스크립트는 HTML 안이 아니라 ExecuteScriptAsync로 바로 실행되므로 `<`·`'`·`&`·한글을 \uXXXX로 바꿀 까닭이 없다.
+    // 기본 인코더는 비ASCII를 모두 바꿔 한글 한 글자가 6글자가 됐다 — 문서 표시·편집 미리보기마다 넘기는 스크립트가 몇 배로 커졌다.
+    // 따옴표·역슬래시·제어 문자는 이 인코더도 이스케이프한다
+    private static readonly JsonSerializerOptions LiteralOptions = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    // U+2028·U+2029는 ES2019 전 문법에서 문자열 리터럴을 끊는다. 인코더가 바꾸지 않더라도 여기서 확실히 바꿔 둔다
+    // 글자 그대로 쓰면 C# 컴파일러가 줄 바꿈으로 읽으므로 코드 값으로 만든다(04 §4)
+    private static readonly string LineSeparator = char.ConvertFromUtf32(0x2028);
+    private static readonly string ParagraphSeparator = char.ConvertFromUtf32(0x2029);
+
     /// <summary>viewer.html의 &lt;base&gt; 요소 id. 문서 URL로 바꿔 상대 이미지·앵커를 문서 기준으로 푼다.</summary>
     public const string BaseElementId = "docbase";
 
@@ -168,14 +179,8 @@ public static class ViewerScriptBuilder
     private static string GetElementById(string id) =>
         $"Document.prototype.getElementById.call(document,{Literal(id)})";
 
-    // 스크립트는 HTML 안이 아니라 ExecuteScriptAsync로 바로 실행되므로 `<`·`'`·`&`·한글을 \uXXXX로 바꿀 까닭이 없다.
-    // 기본 인코더는 비ASCII를 모두 바꿔 한글 한 글자가 6글자가 됐다 — 문서 표시·편집 미리보기마다 넘기는 스크립트가 몇 배로 커졌다.
-    // 따옴표·역슬래시·제어 문자는 이 인코더도 이스케이프한다
-    private static readonly JsonSerializerOptions LiteralOptions = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
-
-    // U+2028·U+2029는 ES2019 전 문법에서 문자열 리터럴을 끊는다. 인코더가 바꾸지 않더라도 여기서 확실히 바꿔 둔다
     private static string Literal(string value) =>
         JsonSerializer.Serialize(value, LiteralOptions)
-            .Replace(" ", "\\u2028", StringComparison.Ordinal)
-            .Replace(" ", "\\u2029", StringComparison.Ordinal);
+            .Replace(LineSeparator, "\\u2028", StringComparison.Ordinal)
+            .Replace(ParagraphSeparator, "\\u2029", StringComparison.Ordinal);
 }
