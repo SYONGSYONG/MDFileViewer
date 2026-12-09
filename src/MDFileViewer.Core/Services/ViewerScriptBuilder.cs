@@ -1,3 +1,4 @@
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using MDFileViewer.Core.Models;
 
@@ -167,6 +168,14 @@ public static class ViewerScriptBuilder
     private static string GetElementById(string id) =>
         $"Document.prototype.getElementById.call(document,{Literal(id)})";
 
-    // 기본 인코더는 비ASCII·`<`·`'`·U+2028을 \uXXXX로 바꾼다. 스크립트에 날것으로 들어가면 문자열이 끊길 수 있는 문자들이다.
-    private static string Literal(string value) => JsonSerializer.Serialize(value);
+    // 스크립트는 HTML 안이 아니라 ExecuteScriptAsync로 바로 실행되므로 `<`·`'`·`&`·한글을 \uXXXX로 바꿀 까닭이 없다.
+    // 기본 인코더는 비ASCII를 모두 바꿔 한글 한 글자가 6글자가 됐다 — 문서 표시·편집 미리보기마다 넘기는 스크립트가 몇 배로 커졌다.
+    // 따옴표·역슬래시·제어 문자는 이 인코더도 이스케이프한다
+    private static readonly JsonSerializerOptions LiteralOptions = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    // U+2028·U+2029는 ES2019 전 문법에서 문자열 리터럴을 끊는다. 인코더가 바꾸지 않더라도 여기서 확실히 바꿔 둔다
+    private static string Literal(string value) =>
+        JsonSerializer.Serialize(value, LiteralOptions)
+            .Replace(" ", "\\u2028", StringComparison.Ordinal)
+            .Replace(" ", "\\u2029", StringComparison.Ordinal);
 }

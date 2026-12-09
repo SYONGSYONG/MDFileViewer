@@ -62,11 +62,30 @@ public static class MarkdownRenderer
     /// 문서 표시 경로만 켠다. <see cref="RenderHighlightedBody(string, CancellationToken, Action{Exception}?, bool)"/>와 같은 값을 써야
     /// 두 결과를 비교할 수 있다.
     /// </param>
-    public static string RenderBody(string markdown, bool withSourceLines = false)
+    public static string RenderBody(string markdown, bool withSourceLines = false) => RenderBody(markdown, withSourceLines, out _);
+
+    /// <inheritdoc cref="RenderBody(string, bool)"/>
+    /// <param name="needsHighlight">
+    /// 아직 색을 입히지 않았고 입힐 수 있는 코드 블록이 있다 — <see cref="RenderHighlightedBody(string, CancellationToken, Action{Exception}?, bool)"/>를
+    /// 불러야 화면이 바뀐다. <c>false</c>면 그 결과는 이 본문과 같거나 <c>null</c>이므로 부르지 않는다(편집 미리보기마다 문서를 한 번 더
+    /// 해석·렌더링하지 않게).
+    /// </param>
+    public static string RenderBody(string markdown, bool withSourceLines, out bool needsHighlight)
     {
         ArgumentNullException.ThrowIfNull(markdown);
         var document = Markdown.Parse(markdown, Pipeline);
-        return ToBodyHtml(document, CodeHighlighter.TryGetCached, withSourceLines);
+        var hasPendingBlock = false;
+        var html = ToBodyHtml(
+            document,
+            (language, code) =>
+            {
+                var cached = CodeHighlighter.TryGetCached(language, code, out var canHighlight);
+                hasPendingBlock |= canHighlight;
+                return cached;
+            },
+            withSourceLines);
+        needsHighlight = hasPendingBlock;
+        return html;
     }
 
     /// <summary>문서에서 보이는 글자만 꺼낸다(글자 수 세기, 01 F-49). 표시와 같은 파이프라인이라 front matter는 빠진다.</summary>

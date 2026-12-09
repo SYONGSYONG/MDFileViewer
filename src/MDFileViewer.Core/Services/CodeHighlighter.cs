@@ -63,13 +63,34 @@ public static class CodeHighlighter
     private static readonly ConcurrentDictionary<(string Language, string Code), string> Cache = new();
     private static int _cachedLength;
 
+    // 문법이 없거나 불러오지 못한 언어(소문자). 표시 경로가 "색을 입혀 볼 블록이 남았는가"를 토큰화 잠금 없이 판단할 때 쓴다
+    private static readonly ConcurrentDictionary<string, byte> UnsupportedLanguages = new(StringComparer.Ordinal);
+
     /// <summary>이미 색을 입힌 적이 있으면 그 HTML을, 없으면 <c>null</c>을 돌려준다. 토큰화하지 않아 바로 끝난다.</summary>
-    public static string? TryGetCached(string language, string code)
+    public static string? TryGetCached(string language, string code) => TryGetCached(language, code, out _);
+
+    /// <inheritdoc cref="TryGetCached(string, string)"/>
+    /// <param name="canHighlight">
+    /// 기억에 없고, <see cref="Highlight"/>를 부르면 색이 나올 수 있다. 언어가 비었거나, 블록이 너무 크거나, 문법이 없다고 알려진 언어면 <c>false</c>.
+    /// 아직 한 번도 찾아보지 않은 언어는 <c>true</c>다(찾아봐야 안다).
+    /// </param>
+    public static string? TryGetCached(string language, string code, out bool canHighlight)
     {
         ArgumentNullException.ThrowIfNull(language);
         ArgumentNullException.ThrowIfNull(code);
-        return Cache.TryGetValue(KeyOf(language, code), out var html) ? html : null;
+        var key = KeyOf(language, code);
+        if (Cache.TryGetValue(key, out var html))
+        {
+            canHighlight = false;
+            return html;
+        }
+
+        canHighlight = IsWorthHighlighting(key.Language, code);
+        return null;
     }
+
+    private static bool IsWorthHighlighting(string languageKey, string code) =>
+        languageKey.Length > 0 && code.Length <= AppConstants.MaxHighlightedBlockLength && !UnsupportedLanguages.ContainsKey(languageKey);
 
     /// <summary>
     /// 색을 입힌 HTML(`&lt;code&gt;` 안에 넣을 조각, 줄마다 줄 끝)을 만들어 기억한다. 모르는 언어이거나 블록이 너무 크면 <c>null</c>.
@@ -82,12 +103,12 @@ public static class CodeHighlighter
         ArgumentNullException.ThrowIfNull(language);
         ArgumentNullException.ThrowIfNull(code);
         cancellationToken.ThrowIfCancellationRequested();
-        if (language.Length == 0 || code.Length > AppConstants.MaxHighlightedBlockLength)
+        var key = KeyOf(language, code);
+        if (!IsWorthHighlighting(key.Language, code))
         {
             return null;
         }
 
-        var key = KeyOf(language, code);
         if (Cache.TryGetValue(key, out var cached))
         {
             return cached;
@@ -137,9 +158,25 @@ public static class CodeHighlighter
         _scopeByLanguageName ??= BuildLanguageNames(_registryOptions);
 
         // 로딩이 실패한 문법은 없는 것으로 기억한다 — 문서를 열 때마다 다시 시도해 실패 로그가 쌓이지 않게. 첫 실패는 그대로 던져 로그에 남긴다
+        // 표시 경로에도 알려, 이 언어의 블록 때문에 색 입히기를 다시 시작하지 않게 한다
         Grammars[languageName] = null;
-        var grammar = _scopeByLanguageName.TryGetValue(languageName, out var scope) ? _registry.LoadGrammar(scope) : null;
+        IGrammar? grammar;
+        try
+        {
+            grammar = _scopeByLanguageName.TryGetValue(languageName, out var scope) ? _registry.LoadGrammar(scope) : null;
+        }
+        catch
+        {
+            UnsupportedLanguages.TryAdd(languageName, 0);
+            throw;
+        }
+
         Grammars[languageName] = grammar;
+        if (grammar is null)
+        {
+            UnsupportedLanguages.TryAdd(languageName, 0);
+        }
+
         return grammar;
     }
 

@@ -132,4 +132,72 @@ public sealed class MarkdownHighlightTests
         Assert.ThrowsAny<OperationCanceledException>(
             () => MarkdownRenderer.RenderHighlightedBody("```json\n{ \"취소\": \"렌더러\" }\n```\n", cancellation.Token));
     }
+
+    [Fact]
+    public void RenderBody_BlockNotColoredYet_NeedsHighlight()
+    {
+        // Act
+        MarkdownRenderer.RenderBody("```json\n{ \"남음\": \"아직\" }\n```\n", withSourceLines: false, out var needsHighlight);
+
+        // Assert — 2단계를 불러야 색이 나온다
+        Assert.True(needsHighlight);
+    }
+
+    [Fact]
+    public void RenderBody_EveryBlockAlreadyColored_DoesNotNeedHighlight()
+    {
+        // Arrange
+        const string markdown = "# 제목\n\n```json\n{ \"남음\": \"없음\" }\n```\n";
+        Assert.NotNull(MarkdownRenderer.RenderHighlightedBody(markdown, CancellationToken.None));
+
+        // Act — 편집 미리보기가 같은 코드 블록으로 다시 그린다
+        var html = MarkdownRenderer.RenderBody(markdown, withSourceLines: false, out var needsHighlight);
+
+        // Assert — 이미 색이 들어 있어 2단계를 불러도 화면이 바뀌지 않는다
+        Assert.False(needsHighlight);
+        Assert.Contains("<span class=\"tk-attribute\">&quot;남음&quot;</span>", html, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("글만 있는 문서\n")]
+    [InlineData("```\n언어 없는 블록 { \"a\": 1 }\n```\n")]
+    [InlineData("    들여쓰기 코드 블록 { \"a\": 1 }\n")]
+    [InlineData("인라인 `{ \"a\": 1 }` 코드\n")]
+    public void RenderBody_NothingToColor_DoesNotNeedHighlight(string markdown)
+    {
+        // Act
+        MarkdownRenderer.RenderBody(markdown, withSourceLines: false, out var needsHighlight);
+
+        // Assert
+        Assert.False(needsHighlight);
+    }
+
+    [Fact]
+    public void RenderBody_LanguageKnownToHaveNoGrammar_DoesNotNeedHighlight()
+    {
+        // Arrange — 문법이 없다는 것은 한 번 찾아본 뒤에 안다
+        const string markdown = "```nope-needs\n모르는 언어\n```\n";
+        MarkdownRenderer.RenderBody(markdown, withSourceLines: false, out var beforeLookup);
+        Assert.Null(CodeHighlighter.Highlight("nope-needs", "찾아보기", CancellationToken.None));
+
+        // Act
+        MarkdownRenderer.RenderBody(markdown, withSourceLines: false, out var afterLookup);
+
+        // Assert — 다음 미리보기부터는 이 블록 때문에 2단계를 돌리지 않는다
+        Assert.True(beforeLookup);
+        Assert.False(afterLookup);
+    }
+
+    [Fact]
+    public void RenderBody_BlockTooLargeToColor_DoesNotNeedHighlight()
+    {
+        // Arrange
+        var markdown = "```json\n" + new string('1', AppConstants.MaxHighlightedBlockLength + 1) + "\n```\n";
+
+        // Act
+        MarkdownRenderer.RenderBody(markdown, withSourceLines: false, out var needsHighlight);
+
+        // Assert
+        Assert.False(needsHighlight);
+    }
 }

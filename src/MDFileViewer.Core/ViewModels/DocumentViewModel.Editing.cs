@@ -492,8 +492,8 @@ public sealed partial class DocumentViewModel
         State = DocumentState.Loading;
         try
         {
-            var bodyHtml = await Task.Run(() => MarkdownRenderer.RenderBody(text, withSourceLines: true), token);
-            await _viewer.ShowDocumentAsync(bodyHtml, tab.FilePath, token);
+            var body = await RenderBodyAsync(text, token);
+            await _viewer.ShowDocumentAsync(body.Html, tab.FilePath, token);
             StartStatistics(text);
             var format = tab.Format ?? new TextFileFormat(TextEncodingKind.Utf8, LineEnding.CrLf);
             var metadata = tab.KnownMetadata ?? new FileMetadata(0, _timeProvider.GetUtcNow());
@@ -503,7 +503,7 @@ public sealed partial class DocumentViewModel
                 return false;
             }
 
-            StartHighlight(text, bodyHtml);
+            StartHighlight(text, body);
             return true;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -566,8 +566,8 @@ public sealed partial class DocumentViewModel
             // 앞 미리보기의 색 입히기가 이 미리보기보다 늦게 끝나 옛 글로 되돌리지 않게 먼저 그만둔다 (02 §17.13)
             CancelHighlight();
             var text = buffer.GetText();
-            var bodyHtml = await Task.Run(() => MarkdownRenderer.RenderBody(text, withSourceLines: true));
-            await _viewer.UpdateBodyAsync(bodyHtml, CancellationToken.None);
+            var body = await RenderBodyAsync(text, CancellationToken.None);
+            await _viewer.UpdateBodyAsync(body.Html, CancellationToken.None);
             if (ReferenceEquals(ActiveTab?.Buffer, buffer))
             {
                 StartStatistics(text);
@@ -576,7 +576,7 @@ public sealed partial class DocumentViewModel
             // 그리는 사이 탭을 바꿨으면 화면은 다른 문서다 — 이 글의 색을 그 위에 입히지 않는다
             if (ActiveTab is { IsEditing: true } active && ReferenceEquals(active.Buffer, buffer) && State == DocumentState.Shown)
             {
-                StartHighlight(text, bodyHtml);
+                StartHighlight(text, body);
             }
         }
         catch (Exception exception)

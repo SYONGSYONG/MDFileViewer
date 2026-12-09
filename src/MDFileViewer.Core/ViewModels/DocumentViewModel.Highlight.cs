@@ -17,12 +17,33 @@ public sealed partial class DocumentViewModel
     /// <summary>가장 최근에 시작한 색 입히기. 테스트가 완료를 기다릴 때 쓴다.</summary>
     internal Task PendingHighlight { get; private set; } = Task.CompletedTask;
 
+    /// <summary>문서 본문 HTML과, 그 뒤 색 입히기가 화면을 바꿀 수 있는지.</summary>
+    private readonly record struct RenderedBody(string Html, bool NeedsHighlight);
+
+    // 표시용 본문을 UI 스레드 밖에서 만든다. 기억해 둔 색은 바로 넣고, 남은 블록이 있는지도 함께 본다
+    private static Task<RenderedBody> RenderBodyAsync(string markdown, CancellationToken token) =>
+        Task.Run(
+            () =>
+            {
+                var html = MarkdownRenderer.RenderBody(markdown, withSourceLines: true, out var needsHighlight);
+                return new RenderedBody(html, needsHighlight);
+            },
+            token);
+
     // 화면에 방금 보여 준 내용으로 시작한다. 앞서 시작한 것은 그만둔다 — 옛 내용의 색이 새 내용을 덮지 않게.
-    private void StartHighlight(string markdown, string shownBodyHtml)
+    // 새로 색을 입힐 블록이 없으면 시작하지 않는다 — 편집 미리보기마다 문서를 한 번 더 해석·렌더링해 같은 본문을 얻고 버리던 것을 없앤다.
+    // 테스트가 바꿔 끼운 렌더러는 스스로 결과를 정하므로 늘 부른다
+    private void StartHighlight(string markdown, RenderedBody shown)
     {
         CancelHighlight();
+        if (!shown.NeedsHighlight && HighlightedRenderer is null)
+        {
+            PendingHighlight = Task.CompletedTask;
+            return;
+        }
+
         _highlightCancellation = new CancellationTokenSource();
-        PendingHighlight = HighlightAsync(markdown, shownBodyHtml, _highlightCancellation.Token);
+        PendingHighlight = HighlightAsync(markdown, shown.Html, _highlightCancellation.Token);
     }
 
     private void CancelHighlight()

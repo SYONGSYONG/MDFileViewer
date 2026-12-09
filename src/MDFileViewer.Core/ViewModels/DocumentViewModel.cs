@@ -232,9 +232,9 @@ public sealed partial class DocumentViewModel : ObservableObject
                 return false;
             }
 
-            var (content, bodyHtml) = await ReadAndRenderAsync(path, token);
+            var (content, body) = await ReadAndRenderAsync(path, token);
             isDisplaying = true;
-            await _viewer.ShowDocumentAsync(bodyHtml, path, token);
+            await _viewer.ShowDocumentAsync(body.Html, path, token);
             StartStatistics(content.Text);
 
             // 표시가 끝났으면 화면에는 이 문서가 있다. 그사이 새 요청에 밀렸더라도 경로·상태 표시줄은 화면을 따라야 한다.
@@ -245,7 +245,7 @@ public sealed partial class DocumentViewModel : ObservableObject
                 return false;
             }
 
-            StartHighlight(content.Text, bodyHtml);
+            StartHighlight(content.Text, body);
             if (!string.IsNullOrEmpty(anchorId))
             {
                 await _viewer.ScrollToAnchorAsync(anchorId, token);
@@ -290,14 +290,14 @@ public sealed partial class DocumentViewModel : ObservableObject
         try
         {
             var metadata = await Task.Run(() => _readMetadata(path), token);
-            var (content, bodyHtml) = await ReadAndRenderAsync(path, token);
+            var (content, body) = await ReadAndRenderAsync(path, token);
             isDisplaying = true;
-            await _viewer.UpdateBodyAsync(bodyHtml, token);
+            await _viewer.UpdateBodyAsync(body.Html, token);
             StartStatistics(content.Text);
             ShowLoaded(path, content, metadata, isSuperseded: token.IsCancellationRequested);
             if (!token.IsCancellationRequested)
             {
-                StartHighlight(content.Text, bodyHtml);
+                StartHighlight(content.Text, body);
             }
 
             return true;
@@ -402,11 +402,11 @@ public sealed partial class DocumentViewModel : ObservableObject
         OnPropertyChanged(nameof(IsLoadingIndicatorVisible));
     }
 
-    private async Task<(TextFileContent Content, string BodyHtml)> ReadAndRenderAsync(string path, CancellationToken token)
+    private async Task<(TextFileContent Content, RenderedBody Body)> ReadAndRenderAsync(string path, CancellationToken token)
     {
         var content = await _codec.ReadAsync(path, token);
-        var bodyHtml = await Task.Run(() => MarkdownRenderer.RenderBody(content.Text, withSourceLines: true), token);
-        return (content, bodyHtml);
+        var body = await RenderBodyAsync(content.Text, token);
+        return (content, body);
     }
 
     /// <summary>가장 최근에 시작한 글자 세기. 테스트가 끝나기를 기다릴 때 쓴다.</summary>

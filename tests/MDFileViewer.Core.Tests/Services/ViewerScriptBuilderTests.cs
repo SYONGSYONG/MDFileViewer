@@ -130,7 +130,21 @@ public sealed partial class ViewerScriptBuilderTests
         var script = ViewerScriptBuilder.HighlightText("그\"림'</script>", matchCase: true);
 
         // Assert
-        Assert.Equal("if(window.mdfv){window.mdfv.highlightText(\"\\uADF8\\u0022\\uB9BC\\u0027\\u003C/script\\u003E\",true);}", script);
+        Assert.Equal("if(window.mdfv){window.mdfv.highlightText(\"그\\\"림'</script>\",true);}", script);
+    }
+
+    [Fact]
+    public void UpdateBody_KeepsKoreanAsIsButEscapesQuotesAndLineBreaks()
+    {
+        // Act — 한글을 \uXXXX로 바꾸면 넘기는 스크립트가 몇 배로 커진다(문서 표시·편집 미리보기마다)
+        var script = ViewerScriptBuilder.UpdateBody(TrickyHtml);
+
+        // Assert — 문자열을 끊을 수 있는 글자만 이스케이프한다
+        Assert.Contains(" 한글 ", script, StringComparison.Ordinal);
+        Assert.Contains("\\u2028", script, StringComparison.Ordinal);
+        Assert.DoesNotContain(LineSeparator, script, StringComparison.Ordinal);
+        Assert.DoesNotContain("\r", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("\n", script, StringComparison.Ordinal);
     }
 
     [Theory]

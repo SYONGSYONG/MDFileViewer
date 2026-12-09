@@ -292,6 +292,10 @@ public interface IRegistryAccess             // HKCU 기준, 루트 경로를 �
 **큰 문서 (PoC-5):** ASCII 3MB 본문은 154ms, 한글 150만 자(JSON 이스케이프 후 약 9MB 스크립트) 본문은 372ms에
 `ExecuteScriptAsync`로 들어갔다. 크기 한계에 걸리지 않았으므로 `WebResourceRequested` + `Navigate` 대안은 쓰지 않는다.
 
+**스크립트 문자열 (2026-12-09, 성능):** 본문·경로·찾는 말은 `JsonSerializer` + `JavaScriptEncoder.UnsafeRelaxedJsonEscaping`으로 JS 문자열 리터럴을 만든다.
+스크립트는 HTML 안이 아니라 `ExecuteScriptAsync`로 바로 실행되므로 `<`·`'`·`&`·비ASCII는 그대로 둔다 — 기본 인코더는 한글을 `\uXXXX`로 바꿔
+한글 문서의 스크립트가 약 4.5배 커졌다(한글 9천 자: 45,002 → 10,002자). 따옴표·역슬래시·제어 문자는 인코더가, U+2028·U+2029는 `ViewerScriptBuilder`가 직접 이스케이프한다.
+
 ### 6.3 WebView2 설정
 
 | 설정 | 값 | 이유 |
@@ -1090,7 +1094,8 @@ WebView2의 찾기 API(`CoreWebView2.Find`)를 기본 찾기 창 없이 쓰고, 
 - **찾기 강조 색:** Chromium 기본 색(노랑·주황)을 그대로 쓴다 — 페이지 CSS로 바꿀 수 없고, 두 테마 바탕에서 모두 보인다(PoC-8 캡처).
 - **테스트:** `FindViewModelTests`(가짜 뷰어·가짜 시간), `MainViewModel` 연결(편집 모드 진입·문서 숨김 때 닫힘), E2E 1개(`Ctrl+F` → 입력 → `1/N` → `Enter` → `2/N` → 다른 문서 → 개수 바뀜 → `Esc`).
   `WebViewHost`의 다시 시작은 App 계층이라 E2E로만 확인한다.
-- **리뷰 반영 (2026-12-05, csharp-reviewer):**
+
+- **리뷰 반영 (2026-12-05, csharp-reviewer):**
   - (HIGH) 문서 표시·본문 교체 안의 다시 찾기는 `RestartFindAfterDisplayInGateAsync`로 감싼다 — `Stop`·`StartAsync`의 `InvalidOperationException`·`TimeoutException`·`COMException`은
     경고 로그만 남기고 삼킨다. 문서는 이미 그려졌으므로 찾기 실패가 "문서를 표시하지 못함"으로 번지지 않게 한다. 사용자가 직접 찾은 `StartFindAsync`는 예외를 그대로 올린다.
     App 계층이고 찾기 실패를 일부러 일으킬 수 없어 빌드와 코드로만 확인했다.
@@ -1117,7 +1122,8 @@ WebView2의 찾기 API(`CoreWebView2.Find`)를 기본 찾기 창 없이 쓰고, 
   (탐색 패널과 같은 방식, 애니메이션 없음 — 03 §8). 목록은 `ListBox`이고 고르면 이동한다(도움말 창 목차와 같다). 같은 항목을 다시 눌러도 이동하도록 클릭도 처리한다.
   `Ctrl+Shift+B`는 창 `InputBindings`.
 - **테스트:** `MarkdownRendererTests`(추출·렌더 id 대조), `OutlineViewModelTests`/`MainViewModel` 연결, `JsonSettingsStoreTests`(왕복), E2E 1개(켜기 → 항목 → 문서 바뀜 → 편집 모드에서 숨김).
-- **리뷰 반영 (2026-12-05, csharp-reviewer):**
+
+- **리뷰 반영 (2026-12-05, csharp-reviewer):**
   - 앵커 이동 스크립트(`ViewerScriptBuilder.ScrollToAnchor`)는 본문 요소(`#content`) 안에서 id를 먼저 찾고, 없을 때만 페이지 전체에서 찾는다 — 제목 "Content"·"DocBase"의
     자동 id가 템플릿 요소(`<main id="content">`, `<base id="docbase">`)와 겹치면 템플릿 요소로 가던 것을 막는다(목차·본문 안 `#content` 링크 모두). 메서드는 프로토타입으로 부른다.
     단위 테스트는 스크립트 모양만 보고, 실제 이동은 E2E `OutlineTests.ChoosingHeadingWhoseIdMatchesTemplateElement_…`가 본다.
@@ -1172,6 +1178,9 @@ WebView2의 찾기 API(`CoreWebView2.Find`)를 기본 찾기 창 없이 쓰고, 
   - 글자는 모두 HTML 이스케이프하고, 클래스 이름은 위 고정 목록에서만 나온다 — 문서 내용이 태그·속성으로 들어갈 길이 없다(§6.5).
   - 기억(캐시): `(소문자 언어 문자열, 코드)` → 색 입힌 HTML. 기억한 코드 글자 수 합이 `HighlightCacheMaxLength`를 넘으면 전부 비운다(단순하게 — 다시 열면 다시 입힌다).
   - `MaxHighlightedBlockLength`를 넘는 블록은 입히지 않는다(5만 자 ≈ 수 초).
+  - 2단계 생략(2026-12-09, 성능): 1단계(`RenderBody`)가 기억을 볼 때 "기억에 없고 입힐 수 있는 블록"(언어 있음, 크기 상한 안, 문법이 없다고 알려진 언어가 아님)이
+    있었는지도 알려 준다. 없으면 `DocumentViewModel`이 2단계를 시작하지 않는다 — 편집 미리보기마다 문서를 한 번 더 해석·렌더링해 같은 본문을 얻고 버리던 것을 없앤다.
+    문법이 없는 언어는 한 번 찾아본 뒤 `CodeHighlighter`가 잠금 없이 읽는 목록에 남긴다.
 - **스타일:** `viewer.css`의 `--code-*` 변수 8개(테마 블록마다)와 `.tk-*` 규칙. 테마를 바꿔도 다시 렌더링하지 않는다(CSS 변수만 바뀐다). 색 값은 03 §6.1.
 - **도움말 창:** `RenderBody`만 부르므로 색을 입히지 않는다(같은 블록을 뷰어에서 이미 입혔다면 기억에서 나온다).
 - **배포:** `TextMateSharp.dll`(0.15MB)·`TextMateSharp.Grammars.dll`(6.7MB)·`Onigwrap.dll`·네이티브 `libonigwrap.dll`(win-x64 0.5MB)이 배포본에 더해진다.

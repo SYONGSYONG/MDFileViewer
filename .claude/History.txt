@@ -540,3 +540,9 @@ A: F-54 — ViewerScrollPosition(줄·블록 안 거리·비율), IViewerHost.Ge
 Q: (F-54 코드 리뷰 반영)
 A: 보던 곳 묻기 250ms 한도·마지막 클릭 우선·파일 바뀜 확인·닫힌 탭 건너뜀·한 번 쓰고 지움, viewer.js 숨긴 블록 제외·이분 탐색·rAF 다시 맞추기·본문 바뀌면 취소,
    편집기 같은 문서 다시 보일 때 되돌림. 테스트 3개 추가, 1,708개 통과. 02 §17.36, 05 29-5.
+
+[2026-12-09]
+Q: 속도 최적화할 만한 것 찾기 → 1(뷰어 스크립트 한글 이스케이프), 2(편집 미리보기의 불필요한 색 입히기) 구현
+A: ViewerScriptBuilder.Literal을 UnsafeRelaxedJsonEscaping + U+2028·U+2029 직접 이스케이프로 — 한글 문서 스크립트 약 4.5배 축소.
+   MarkdownRenderer.RenderBody(…, out needsHighlight), CodeHighlighter.TryGetCached(…, out canHighlight)·문법 없는 언어 기억,
+   DocumentViewModel은 새로 입힐 블록이 없으면 2단계를 시작하지 않음. 테스트 추가(ViewerScriptBuilderTests, MarkdownHighlightTests). 02 §6.2·§17.13.
