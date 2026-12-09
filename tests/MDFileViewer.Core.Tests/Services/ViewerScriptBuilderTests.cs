@@ -167,13 +167,16 @@ public sealed partial class ViewerScriptBuilderTests
     }
 
     [Fact]
-    public void Scripts_ContainNoRawNonAsciiOrLineBreaks()
+    public void Scripts_ContainNoRawLineBreaksOrControlCharacters()
     {
         // Act
         var script = ViewerScriptBuilder.ShowDocument(TrickyHtml, "https://docroot.example/a.md");
 
-        // Assert — 비ASCII·줄 바꿈(U+2028 포함)이 날것으로 들어가면 스크립트 문자열이 끊길 수 있다
-        Assert.All(script, character => Assert.InRange(character, ' ', '~'));
+        // Assert — 줄 바꿈(U+2028·U+2029 포함)·제어 문자가 날것으로 들어가면 스크립트 문자열이 끊길 수 있다.
+        // 한글 같은 비ASCII는 그대로 둔다(이스케이프하면 스크립트가 몇 배로 커진다, 02 §6.2)
+        Assert.All(script, character => Assert.False(
+            char.IsControl(character) || character is (char)0x2028 or (char)0x2029,
+            $"날것으로 남은 문자 U+{(int)character:X4}"));
     }
 
     public static TheoryData<string> AllScripts => new()
