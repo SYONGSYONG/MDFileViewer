@@ -46,6 +46,13 @@ public sealed partial class ViewerScriptBuilderTests
         Assert.Equal([ViewerScriptBuilder.ContentElementId, TrickyHtml], DecodeLiterals(script));
         Assert.DoesNotContain("scroll", script, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(".href", script, StringComparison.Ordinal);
+
+        // 바뀐 블록만 바꾸는 뷰어 함수를 먼저 쓰고, 스크립트를 못 읽었을 때만 통째로 넣는다 (02 §17.26)
+        var partialIndex = script.IndexOf("window.mdfv.updateBody(h)", StringComparison.Ordinal);
+        var fallbackIndex = script.IndexOf(".innerHTML=h;", StringComparison.Ordinal);
+        Assert.True(partialIndex >= 0 && partialIndex < fallbackIndex);
+        Assert.StartsWith("(function(h){if(window.mdfv){", script, StringComparison.Ordinal);
+        Assert.Contains("}else{", script, StringComparison.Ordinal);
     }
 
     [Theory]

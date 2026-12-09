@@ -553,3 +553,9 @@ A: 4) FolderSearch가 SearchParallelFiles(4)개까지 함께 읽고 결과는 �
    새 파일을 시작하지 않아 상한 처리는 예전과 같음. 취소·찾기 실패 차례도 예전과 같게. FakeTextFileCodec 읽기 잠금, 테스트 3개 추가.
    6) viewer.js 줄 번호 블록 목록을 본문이 바뀔 때만(renderDiagrams·MutationObserver) 만들고 이분 탐색 — Chromium에서 옛 방식과 1,200번 같음, 2만 블록 5.4→0.6ms.
    5) QuickOpenMatcher가 앞 50개만 더미로 고름 — 옛 구현과 9천 번 같음, 2만 파일 10~13→0.5~0.8ms. 디바운스는 넣지 않음. 02 §17.21·§17.26.
+
+[2026-12-09]
+Q: 속도 최적화 3(편집 미리보기 부분 갱신)
+A: viewer.js updateBody — 새 본문을 template에 풀어 앞·뒤에서 같은 블록(줄 번호 뺀 HTML로 비교)은 남기고 줄 번호만 고침, 가운데만 바꿈.
+   다이어그램은 코드 블록 열쇠를 이어받고 그린 테마를 기억해 다시 그리지 않음. ViewerScriptBuilder.UpdateBody는 mdfv.updateBody, 없으면 innerHTML.
+   Chromium에서 통째로 넣기와 무작위 편집 600번 DOM 같음, 3천 블록 42→18ms. 테스트 단언 추가(ViewerScriptBuilderTests, ViewerTemplateTests). 02 §17.26.

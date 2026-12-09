@@ -162,6 +162,10 @@ public sealed partial class ViewerTemplateTests
         Assert.Contains("configurable: false", script, StringComparison.Ordinal);
         Assert.Contains("renderDiagrams: renderDiagrams", script, StringComparison.Ordinal);
         Assert.Contains("window.mdfv.renderDiagrams()", ViewerScriptBuilder.RenderDiagrams, StringComparison.Ordinal);
+
+        // 편집 미리보기는 바뀐 블록만 바꾼다 (02 §17.26)
+        Assert.Contains("updateBody: updateBody", script, StringComparison.Ordinal);
+        Assert.Contains("window.mdfv.updateBody(h)", ViewerScriptBuilder.UpdateBody("<p>a</p>"), StringComparison.Ordinal);
     }
 
     [Fact]

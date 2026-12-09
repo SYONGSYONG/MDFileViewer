@@ -63,8 +63,15 @@ public static class ViewerScriptBuilder
         ScrollToTop +
         RenderDiagrams;
 
-    /// <summary>같은 문서의 본문만 바꾼다. 스크롤 위치는 그대로 둔다(편집 미리보기, 01 F-09).</summary>
-    public static string UpdateBody(string bodyHtml) => SetContent(bodyHtml) + RenderDiagrams;
+    /// <summary>
+    /// 같은 문서의 본문만 바꾼다. 스크롤 위치는 그대로 둔다(편집 미리보기, 01 F-09). 뷰어 스크립트가 바뀐 블록만 바꾼다(02 §17.26) —
+    /// 스크립트를 읽지 못했으면 통째로 넣는다. 본문은 스크립트에 한 번만 넣는다(큰 문서에서 두 배가 되지 않게).
+    /// </summary>
+    public static string UpdateBody(string bodyHtml) =>
+        "(function(h){if(window.mdfv){window.mdfv.updateBody(h);}else{" +
+        $"{GetElementById(ContentElementId)}.innerHTML=h;" +
+        $"}}}})({Literal(bodyHtml)});" +
+        RenderDiagrams;
 
     /// <summary>id가 같은 요소로 스크롤한다. 빈 id는 문서 처음으로 간다. 없는 id는 아무것도 하지 않는다.</summary>
     public static string ScrollToAnchor(string anchorId)

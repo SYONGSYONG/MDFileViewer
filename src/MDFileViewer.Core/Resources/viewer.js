@@ -54,6 +54,12 @@
   var getInnerHtml = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML').get;
   var createTreeWalker = Document.prototype.createTreeWalker;
   var MutationObserverType = window.MutationObserver;
+  var templateContentOf = Object.getOwnPropertyDescriptor(HTMLTemplateElement.prototype, 'content').get;
+  var childNodesOf = Object.getOwnPropertyDescriptor(Node.prototype, 'childNodes').get;
+  var getOuterHtml = Object.getOwnPropertyDescriptor(Element.prototype, 'outerHTML').get;
+  var insertBefore = Node.prototype.insertBefore;
+  var removeChild = Node.prototype.removeChild;
+  var replaceChild = Node.prototype.replaceChild;
 
   // 코드 복사 단추 (01 F-48, 03 §6.4). 단추는 하나만 만들어 본문 밖에 두고, 마우스가 올라간 코드 블록 위로 옮긴다 —
   // 블록마다 단추를 붙이면 본문을 넣을 때마다(편집 미리보기는 입력마다) 모든 블록의 DOM을 고쳐 표시가 느려진다.
@@ -109,6 +115,7 @@
   var libraryLoading = null; // 불러오는 중인 Promise
   var cache = new Map();     // 테마 + 원문 → SVG
   var sources = new WeakMap(); // 이 파일이 만든 그림 요소 → 원문. 본문이 흉내 낸 요소는 여기에 없다
+  var drawnThemes = new WeakMap(); // 그림 요소 → 그린 테마. 본문을 고쳐 넣어도 남은 그림은 테마가 같으면 다시 그리지 않는다
   var generation = 0;        // 본문·테마가 다시 바뀌면 앞선 그리기를 그만둔다
   var sequence = 0;
   var queue = Promise.resolve(); // 그리기는 한 번에 하나씩 한다 — mermaid 설정(테마)이 전역이라 겹치면 다른 테마로 그려진다
@@ -151,11 +158,19 @@
     return libraryLoading;
   }
 
-  function show(target, source, svg) {
+  function show(target, source, svg, theme) {
     var holder = createElement.call(doc, 'div');
     setClassName.call(holder, DIAGRAM_CLASS);
     setInnerHtml.call(holder, svg);
     sources.set(holder, source);
+    drawnThemes.set(holder, theme);
+
+    // 본문 바로 아래의 블록이었으면 비교 열쇠를 넘겨 다음 본문 고쳐 넣기에서 그대로 남게 한다(updateBody).
+    // 바꾸기 전의 코드 블록은 넣은 그대로라 지금 모양이 곧 열쇠다
+    if (parentOf.call(target) === getElementById.call(doc, CONTENT_ID)) {
+      blockKeys.set(holder, storedKeyOf(target));
+    }
+
     replaceWith.call(target, holder);
   }
 
@@ -200,7 +215,7 @@
   }
 
   // 그릴 대상: 아직 코드 블록인 것(<pre>를 통째로 바꾼다)과, 테마가 바뀌어 다시 그릴 이미 그린 그림
-  function collectTargets(content) {
+  function collectTargets(content, theme) {
     var targets = [];
     var blocks = querySelectorAll.call(content, BLOCK_SELECTOR);
     for (var index = 0; index < blocks.length; index++) {
@@ -213,7 +228,7 @@
     var drawn = querySelectorAll.call(content, 'div.' + DIAGRAM_CLASS);
     for (var drawnIndex = 0; drawnIndex < drawn.length; drawnIndex++) {
       var source = sources.get(drawn[drawnIndex]);
-      if (typeof source === 'string') {
+      if (typeof source === 'string' && drawnThemes.get(drawn[drawnIndex]) !== theme) {
         targets.push({ element: drawn[drawnIndex], source: source });
       }
     }
@@ -250,7 +265,7 @@
       }
 
       remember(theme, item.source, svg);
-      show(item.element, item.source, svg);
+      show(item.element, item.source, svg, theme);
     }
   }
 
@@ -946,6 +961,118 @@
     }
   }
 
+  // 편집 미리보기: 본문을 통째로 바꾸지 않고 바뀐 블록만 바꾼다 (01 F-09, 02 §17.26). 입력할 때마다 모든 블록을 다시 만들면 큰 문서에서
+  // 레이아웃·그림 디코딩·다이어그램 다시 넣기를 모두 다시 해 느렸다. 본문 바로 아래의 노드를 앞·뒤에서부터 견주어 같은 것은 그대로 두고 가운데만 바꾼다.
+  // 위에서 줄을 더하면 뒤 블록의 줄 번호(data-line)가 모두 바뀌므로, 줄 번호는 빼고 견준 뒤 남긴 블록의 줄 번호만 고친다.
+  // 결과 DOM은 새 본문을 통째로 넣은 것과 같다(다이어그램처럼 이 파일이 바꿔 둔 블록은 그대로 둔다)
+  var LINE_ATTRIBUTE_PATTERN = / data-line="[^"]*"/g;
+  var blockKeys = new WeakMap(); // 본문 바로 아래 노드 → 넣을 때의 HTML에서 줄 번호를 뺀 것
+
+  function keyOf(node) {
+    if (nodeTypeOf.call(node) !== Node.ELEMENT_NODE) {
+      return '#' + nodeTypeOf.call(node) + ':' + textContentOf.call(node);
+    }
+
+    return getOuterHtml.call(node).replace(LINE_ATTRIBUTE_PATTERN, '');
+  }
+
+  // 통째로 넣은 본문(문서 열기)의 노드는 열쇠가 없다 — 지금 모양으로 만든다. 이 파일이 바꿔 둔 블록은 새 본문과 달라 한 번 바뀐다
+  function storedKeyOf(node) {
+    var key = blockKeys.get(node);
+    if (typeof key !== 'string') {
+      key = keyOf(node);
+      blockKeys.set(node, key);
+    }
+
+    return key;
+  }
+
+  function lineCarriersOf(node) {
+    if (nodeTypeOf.call(node) !== Node.ELEMENT_NODE) {
+      return [];
+    }
+
+    var carriers = Array.prototype.slice.call(querySelectorAll.call(node, '[' + LINE_ATTRIBUTE + ']'));
+    if (getAttribute.call(node, LINE_ATTRIBUTE) !== null) {
+      carriers.unshift(node);
+    }
+
+    return carriers;
+  }
+
+  // 남길 블록의 줄 번호를 새 것으로 맞춘다. 모양이 달라 맞출 수 없으면(이 파일이 안을 바꾼 블록) false — 그 블록은 새 것으로 바꾼다.
+  // 줄 번호를 단 곳이 하나도 없으면(다이어그램으로 바꾼 코드 블록) 그대로 둔다 — 그림을 다시 넣지 않게
+  function syncLines(kept, fresh) {
+    var olds = lineCarriersOf(kept);
+    if (olds.length === 0) {
+      return true;
+    }
+
+    var news = lineCarriersOf(fresh);
+    if (olds.length !== news.length) {
+      return false;
+    }
+
+    for (var index = 0; index < olds.length; index++) {
+      var line = getAttribute.call(news[index], LINE_ATTRIBUTE);
+      if (getAttribute.call(olds[index], LINE_ATTRIBUTE) !== line) {
+        setAttribute.call(olds[index], LINE_ATTRIBUTE, line);
+      }
+    }
+
+    return true;
+  }
+
+  // 본문에 남은 노드(남긴 것 또는 바꿔 넣은 것)를 돌려준다
+  function keepOrReplace(content, kept, fresh, key) {
+    if (syncLines(kept, fresh)) {
+      return kept;
+    }
+
+    replaceChild.call(content, fresh, kept);
+    blockKeys.set(fresh, key);
+    return fresh;
+  }
+
+  function updateBody(html) {
+    var content = getElementById.call(doc, CONTENT_ID);
+    if (!content) {
+      return;
+    }
+
+    // template 안은 그림을 읽거나 스크립트를 돌리지 않는다 — 실제로 넣는 블록만 읽힌다
+    var template = createElement.call(doc, 'template');
+    setInnerHtml.call(template, html);
+    var olds = Array.prototype.slice.call(childNodesOf.call(content));
+    var news = Array.prototype.slice.call(childNodesOf.call(templateContentOf.call(template)));
+    var newKeys = news.map(keyOf);
+
+    var head = 0;
+    var limit = Math.min(olds.length, news.length);
+    while (head < limit && storedKeyOf(olds[head]) === newKeys[head]) {
+      keepOrReplace(content, olds[head], news[head], newKeys[head]);
+      head++;
+    }
+
+    // 가운데의 새 블록은 뒤쪽에서 남긴 블록 중 맨 앞의 것 앞에 넣는다(없으면 끝에)
+    var tail = 0;
+    var anchor = null;
+    while (tail < limit - head && storedKeyOf(olds[olds.length - 1 - tail]) === newKeys[news.length - 1 - tail]) {
+      anchor = keepOrReplace(content, olds[olds.length - 1 - tail], news[news.length - 1 - tail], newKeys[news.length - 1 - tail]);
+      tail++;
+    }
+
+    // 가운데: 옛 것을 지우고 새 것을 그 자리에 넣는다
+    for (var oldIndex = head; oldIndex < olds.length - tail; oldIndex++) {
+      removeChild.call(content, olds[oldIndex]);
+    }
+
+    for (var newIndex = head; newIndex < news.length - tail; newIndex++) {
+      insertBefore.call(content, news[newIndex], anchor);
+      blockKeys.set(news[newIndex], newKeys[newIndex]);
+    }
+  }
+
   function renderDiagrams() {
     var mine = ++generation;
 
@@ -963,14 +1090,14 @@
     cancelRestore();
 
     var theme = currentTheme();
-    var targets = collectTargets(content);
+    var targets = collectTargets(content, theme);
     var pending = [];
 
     // 이미 그려 본 그림은 이 호출 안에서 바로 바꾼다 — 화면이 한 번 그려지기 전이라 코드 블록이 잠깐 보였다 사라지지 않는다
     for (var index = 0; index < targets.length; index++) {
       var cached = cache.get(theme + '\n' + targets[index].source);
       if (typeof cached === 'string') {
-        show(targets[index].element, targets[index].source, cached);
+        show(targets[index].element, targets[index].source, cached, theme);
       } else {
         pending.push(targets[index]);
       }
@@ -1019,7 +1146,7 @@
 
   // 본문의 이름 있는 요소(<img name="mdfv">)가 덮지 못하게 바꿀 수 없는 속성으로 둔다
   Object.defineProperty(window, 'mdfv', {
-    value: Object.freeze({ renderDiagrams: renderDiagrams, prepareOutput: prepareOutput, isOutputReady: isOutputReady, exportHtml: exportHtml, scrollToLine: scrollToLine, syncToLine: syncToLine, readingPosition: readingPosition, scrollPosition: scrollPosition, restoreScrollPosition: restoreScrollPosition, highlightText: highlightText }),
+    value: Object.freeze({ renderDiagrams: renderDiagrams, updateBody: updateBody, prepareOutput: prepareOutput, isOutputReady: isOutputReady, exportHtml: exportHtml, scrollToLine: scrollToLine, syncToLine: syncToLine, readingPosition: readingPosition, scrollPosition: scrollPosition, restoreScrollPosition: restoreScrollPosition, highlightText: highlightText }),
     writable: false,
     configurable: false,
     enumerable: false
