@@ -39,7 +39,11 @@ public sealed class FolderSearch : IFolderSearch
             // 다음 경로를 기다리는 동안에도 앞 파일의 결과가 나오면 바로 낸다 — 폴더를 훑는 동안 찾은 것부터 보여 준다
             while (nextPath is not null || run.HasPending)
             {
-                if (nextPath is { IsCompleted: true })
+                // 이미 끝난 파일의 결과가 남아 있어도 취소를 먼저 알린다
+                cancellationToken.ThrowIfCancellationRequested();
+
+                // 찾기가 실패했으면 이미 읽기 시작한 파일의 결과를 다 낸 뒤에 그 실패를 던진다 — 하나씩 읽던 때와 같은 차례다
+                if (nextPath is { IsCompletedSuccessfully: true } || (nextPath is { IsCompleted: true } && !run.HasPending))
                 {
                     if (!await nextPath)
                     {
@@ -82,6 +86,7 @@ public sealed class FolderSearch : IFolderSearch
             await paths.DisposeAsync();
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         yield return run.FinalUpdate(isScopeTruncated);
     }
 
