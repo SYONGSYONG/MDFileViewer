@@ -53,6 +53,7 @@
   var cloneNode = Node.prototype.cloneNode;
   var getInnerHtml = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML').get;
   var createTreeWalker = Document.prototype.createTreeWalker;
+  var MutationObserverType = window.MutationObserver;
 
   // 코드 복사 단추 (01 F-48, 03 §6.4). 단추는 하나만 만들어 본문 밖에 두고, 마우스가 올라간 코드 블록 위로 옮긴다 —
   // 블록마다 단추를 붙이면 본문을 넣을 때마다(편집 미리보기는 입력마다) 모든 블록의 DOM을 고쳐 표시가 느려진다.
@@ -628,22 +629,10 @@
   function scrollToLine(line, fallbackRatio) {
     cancelRestore();
     var content = getElementById.call(doc, CONTENT_ID);
-    var target = null;
-    var targetLine = 0;
-    if (content) {
-      var blocks = querySelectorAll.call(content, '[' + LINE_ATTRIBUTE + ']');
-      for (var index = 0; index < blocks.length; index++) {
-        // 숫자가 아닌 값(본문의 원시 HTML이 단 것)은 NaN이라 아래 비교에서 걸러진다
-        var blockLine = parseInt(getAttribute.call(blocks[index], LINE_ATTRIBUTE), 10);
-        if (blockLine <= line && blockLine >= targetLine) {
-          target = blocks[index];
-          targetLine = blockLine;
-        }
-      }
-    }
-
-    if (target) {
-      scrollIntoView.call(target, { block: 'center' });
+    var entries = content ? lineIndexOf(content).all : [];
+    var found = lastAtOrBefore(entries, line);
+    if (found >= 0) {
+      scrollIntoView.call(entries[found].element, { block: 'center' });
       return;
     }
 
@@ -652,6 +641,83 @@
 
   // 각주는 정의가 원본 어디에 있든 문서 끝에 그려진다 — 편집기를 따라갈 때 세면 그 줄에서 문서 끝으로 튄다
   var FOOTNOTES_SELECTOR = '.footnotes';
+
+  // 줄 번호를 단 블록의 목록. 편집기 스크롤 동기화가 스크롤할 때마다 불리므로 블록을 매번 모아 훑지 않고, 본문이 바뀔 때만 다시 모은다(02 §17.26).
+  // 본문이 바뀌는 길(본문 넣기, 다이어그램이 코드 블록을 바꿈 등)을 하나하나 챙기지 않게 DOM 변경 감시로 버린다
+  var lineIndex = null;     // { content, all, flow } — 항목은 { line, element }, 줄 번호 순(같으면 문서 순)
+  var lineIndexObserver = null;
+
+  function invalidateLineIndex() {
+    lineIndex = null;
+  }
+
+  function lineIndexOf(content) {
+    if (lineIndex && lineIndex.content === content) {
+      return lineIndex;
+    }
+
+    var index = buildLineIndex(content);
+    if (typeof MutationObserverType !== 'function') {
+      // 감시할 수 없으면 기억하지 않는다 — 낡은 목록으로 엉뚱한 곳에 가느니 매번 모은다
+      return index;
+    }
+
+    if (!lineIndexObserver) {
+      lineIndexObserver = new MutationObserverType(invalidateLineIndex);
+    }
+
+    lineIndexObserver.disconnect();
+    lineIndexObserver.observe(content, { childList: true, subtree: true, attributes: true, attributeFilter: [LINE_ATTRIBUTE] });
+    lineIndex = index;
+    return index;
+  }
+
+  // all: 모든 블록(검색 결과로 가기). flow: 각주를 뺀 블록(편집기 따라가기).
+  // 숫자가 아닌 값(본문의 원시 HTML이 단 것)·음수는 뺀다 — 예전에 블록마다 비교하던 때와 같은 결과다
+  function buildLineIndex(content) {
+    var all = [];
+    var flow = [];
+    var blocks = querySelectorAll.call(content, '[' + LINE_ATTRIBUTE + ']');
+    for (var index = 0; index < blocks.length; index++) {
+      var blockLine = parseInt(getAttribute.call(blocks[index], LINE_ATTRIBUTE), 10);
+      if (!(blockLine >= 0)) {
+        continue;
+      }
+
+      var entry = { line: blockLine, element: blocks[index] };
+      all.push(entry);
+      if (!closest.call(blocks[index], FOOTNOTES_SELECTOR)) {
+        flow.push(entry);
+      }
+    }
+
+    // 정렬은 안정적이라 줄이 같은 블록은 문서 순서를 지킨다
+    all.sort(byLine);
+    flow.sort(byLine);
+    return { content: content, all: all, flow: flow };
+  }
+
+  function byLine(left, right) {
+    return left.line - right.line;
+  }
+
+  // 줄 번호가 line 이하인 마지막 항목(줄이 같으면 문서에서 뒤의 것)의 자리. 없으면 -1
+  function lastAtOrBefore(entries, line) {
+    var low = 0;
+    var high = entries.length - 1;
+    var found = -1;
+    while (low <= high) {
+      var middle = (low + high) >> 1;
+      if (entries[middle].line <= line) {
+        found = middle;
+        low = middle + 1;
+      } else {
+        high = middle - 1;
+      }
+    }
+
+    return found;
+  }
 
   // 편집기의 맨 위 줄(line, 1부터, 줄 안의 위치는 소수)이 미리보기의 맨 위에 오게 스크롤한다 (01 F-36, 02 §17.26).
   // 그 줄을 사이에 둔 두 블록의 위치를 줄 번호로 나눠 잡는다 — 여러 줄짜리 문단·코드 블록 안에서도 부드럽게 따라간다.
@@ -664,27 +730,14 @@
       return;
     }
 
+    // line 이하에서 가장 큰 줄(같으면 문서에서 뒤)과, line보다 큰 것 중 가장 작은 줄(같으면 문서에서 앞)의 블록
     var content = getElementById.call(doc, CONTENT_ID);
-    var before = null;
-    var beforeLine = 0;
-    var after = null;
-    var afterLine = Infinity;
-    var blocks = content ? querySelectorAll.call(content, '[' + LINE_ATTRIBUTE + ']') : [];
-    for (var index = 0; index < blocks.length; index++) {
-      if (closest.call(blocks[index], FOOTNOTES_SELECTOR)) {
-        continue;
-      }
-
-      // 숫자가 아닌 값(본문의 원시 HTML이 단 것)은 NaN이라 두 비교 모두에서 걸러진다
-      var blockLine = parseInt(getAttribute.call(blocks[index], LINE_ATTRIBUTE), 10);
-      if (blockLine <= line && blockLine >= beforeLine) {
-        before = blocks[index];
-        beforeLine = blockLine;
-      } else if (blockLine > line && blockLine < afterLine) {
-        after = blocks[index];
-        afterLine = blockLine;
-      }
-    }
+    var entries = content ? lineIndexOf(content).flow : [];
+    var found = lastAtOrBefore(entries, line);
+    var before = found >= 0 ? entries[found].element : null;
+    var beforeLine = found >= 0 ? entries[found].line : 0;
+    var after = found + 1 < entries.length ? entries[found + 1].element : null;
+    var afterLine = after ? entries[found + 1].line : Infinity;
 
     if (!before && !after) {
       window.scrollTo(0, ratio * scrollable);
@@ -895,6 +948,9 @@
 
   function renderDiagrams() {
     var mine = ++generation;
+
+    // 본문을 넣은 직후 같은 스크립트 안에서 불린다 — 감시 알림(마이크로태스크)을 기다리지 않고 줄 목록을 버린다
+    invalidateLineIndex();
     var content = getElementById.call(doc, CONTENT_ID);
     if (!content) {
       return;
