@@ -17,7 +17,7 @@ public sealed record TextStatistics(int Characters, int ReadingMinutes)
     }
 
     /// <summary>표시하며 이미 해석한 문서를 센다 — 다시 해석하지 않는다. UI 스레드 밖에서 부른다.</summary>
-    internal static TextStatistics Measure(MarkdownDocument document) => FromPlainText(MarkdownRenderer.ToPlainText(document));
+    internal static TextStatistics MeasureParsed(MarkdownDocument document) => FromPlainText(MarkdownRenderer.ToPlainText(document));
 
     private static TextStatistics FromPlainText(string plainText)
     {

@@ -562,7 +562,7 @@ A: viewer.js updateBody — 새 본문을 template에 풀어 앞·뒤에서 같�
 
 [2026-12-10]
 Q: 속도 최적화 남은 것 — A(편집 중 글자 수 다시 해석 없애기), C(색 입히기 scope 판정 기억)
-A: A) RenderBody(…, out MarkdownDocument)로 해석 결과를 넘겨 TextStatistics.Measure(MarkdownDocument)가 다시 해석하지 않음(ToPlainText와 같은 렌더러 설정).
+A: A) RenderBody(…, out MarkdownDocument)로 해석 결과를 넘겨 TextStatistics.MeasureParsed가 다시 해석하지 않음(ToPlainText와 같은 렌더러 설정).
    레포 .md 11개·견본에서 결과 같음, 168KB 5.8→0.7ms. TextStatisticsTests에 견본 4개 비교 추가.
    C) CodeHighlighter.ClassOf가 scope 이름별 판정을 ScopeRules에 기억(상한 HighlightScopeRuleCacheMaxEntries 4,096). 무작위 20만 개 같음, 71→31ms.
    B(문서 열 때 해석 한 번으로)·D(폴더 검색 파일 크기 조회)는 이득이 작아 하지 않음. 02 §17.13·§17.34.

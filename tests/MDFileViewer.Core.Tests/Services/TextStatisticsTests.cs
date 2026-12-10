@@ -81,7 +81,7 @@ public sealed class TextStatisticsTests
         MarkdownRenderer.RenderBody(markdown, withSourceLines: true, out _, out var document);
 
         // Act
-        var fromDocument = TextStatistics.Measure(document);
+        var fromDocument = TextStatistics.MeasureParsed(document);
 
         // Assert
         Assert.Equal(TextStatistics.Measure(markdown), fromDocument);

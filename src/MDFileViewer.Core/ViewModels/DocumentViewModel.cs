@@ -437,7 +437,7 @@ public sealed partial class DocumentViewModel : ObservableObject
             var version = _statisticsVersion;
             try
             {
-                var statistics = await Task.Run(() => TextStatistics.Measure(next));
+                var statistics = await Task.Run(() => TextStatistics.MeasureParsed(next));
 
                 // 세는 사이 다른 글을 보여 줬으면 이 결과는 그 글의 것이 아니다
                 if (version == _statisticsVersion)

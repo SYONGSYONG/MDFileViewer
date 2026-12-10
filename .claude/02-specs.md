@@ -1857,7 +1857,7 @@ WebView2의 찾기 API(`CoreWebView2.Find`)를 기본 찾기 창 없이 쓰고, 
 측정(2026-12-06, Release, 레포 밖 콘솔, PC가 바쁜 상태): 98KB 일반 문서 변환 39.0ms·세기 23.8ms, 98KB 코드 문서 4.9ms·3.1ms(중앙값 20회) —
 그리기 전에 셌다면 일반 문서 표시가 약 60% 늦어졌다.
 2026-12-10, 성능: 다시 해석하지 않는다 — `MarkdownRenderer.RenderBody(…, out document)`가 본문을 만들며 해석한 문서를 넘기고
-`TextStatistics.Measure(MarkdownDocument)`가 `ToPlainText`와 같은 설정의 렌더러(HTML 태그·속성 끔)로 글자만 꺼낸다. 본문을 만들며 더한 것(표 칸 하이픈 span,
+`TextStatistics.MeasureParsed(MarkdownDocument)`가 `ToPlainText`와 같은 설정의 렌더러(HTML 태그·속성 끔)로 글자만 꺼낸다. 본문을 만들며 더한 것(표 칸 하이픈 span,
 `data-line`)은 이 렌더러가 쓰지 않아 결과가 같다(레포의 .md 11개와 견본에서 확인, `TextStatisticsTests`). 168KB 문서에서 세기 5.8ms → 0.7ms(해석이 대부분이었다).
 
 **F-50 편집 내용 백업.**
