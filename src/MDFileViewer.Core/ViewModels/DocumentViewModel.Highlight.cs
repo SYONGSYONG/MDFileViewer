@@ -1,3 +1,4 @@
+using Markdig.Syntax;
 using MDFileViewer.Core.Models;
 using MDFileViewer.Core.Services;
 
@@ -17,16 +18,16 @@ public sealed partial class DocumentViewModel
     /// <summary>가장 최근에 시작한 색 입히기. 테스트가 완료를 기다릴 때 쓴다.</summary>
     internal Task PendingHighlight { get; private set; } = Task.CompletedTask;
 
-    /// <summary>문서 본문 HTML과, 그 뒤 색 입히기가 화면을 바꿀 수 있는지.</summary>
-    private readonly record struct RenderedBody(string Html, bool NeedsHighlight);
+    /// <summary>문서 본문 HTML과, 그 뒤 색 입히기가 화면을 바꿀 수 있는지, 글자 수를 셀 해석 결과.</summary>
+    private readonly record struct RenderedBody(string Html, bool NeedsHighlight, MarkdownDocument Document);
 
     // 표시용 본문을 UI 스레드 밖에서 만든다. 기억해 둔 색은 바로 넣고, 남은 블록이 있는지도 함께 본다
     private static Task<RenderedBody> RenderBodyAsync(string markdown, CancellationToken token) =>
         Task.Run(
             () =>
             {
-                var html = MarkdownRenderer.RenderBody(markdown, withSourceLines: true, out var needsHighlight);
-                return new RenderedBody(html, needsHighlight);
+                var html = MarkdownRenderer.RenderBody(markdown, withSourceLines: true, out var needsHighlight, out var document);
+                return new RenderedBody(html, needsHighlight, document);
             },
             token);
 

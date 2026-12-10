@@ -186,6 +186,12 @@ public static class AppConstants
     public const int HighlightCacheMaxLength = 2_000_000;
 
     /// <summary>
+    /// 색 규칙 판정을 기억해 두는 scope 이름 수의 상한 (02 §17.13). 이름은 문법이 정해 대개 수백 개지만, 잡은 글자를 이름에 넣는 문법이 있어
+    /// 문서에 따라 늘 수 있다 — 넘으면 새 이름은 기억하지 않고 그때그때 판정한다.
+    /// </summary>
+    public const int HighlightScopeRuleCacheMaxEntries = 4_096;
+
+    /// <summary>
     /// 문서를 읽기 시작한 뒤 이만큼 지나도 끝나지 않으면 "불러오는 중" 표시를 띄운다 (03 §2.7). 켜 놓은 뒤 여는 문서는 대개 0.1초 안에
     /// 보여, 바로 띄우면 깜빡임이 된다(05 14-4 측정).
     /// </summary>

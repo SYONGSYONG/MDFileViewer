@@ -1181,6 +1181,9 @@ WebView2의 찾기 API(`CoreWebView2.Find`)를 기본 찾기 창 없이 쓰고, 
   - 2단계 생략(2026-12-09, 성능): 1단계(`RenderBody`)가 기억을 볼 때 "기억에 없고 입힐 수 있는 블록"(언어 있음, 크기 상한 안, 문법이 없다고 알려진 언어가 아님)이
     있었는지도 알려 준다. 없으면 `DocumentViewModel`이 2단계를 시작하지 않는다 — 편집 미리보기마다 문서를 한 번 더 해석·렌더링해 같은 본문을 얻고 버리던 것을 없앤다.
     문법이 없는 언어는 한 번 찾아본 뒤 `CodeHighlighter`가 잠금 없이 읽는 목록에 남긴다.
+  - scope 판정 기억(2026-12-10, 성능): `ClassOf`가 토큰마다 scope를 안에서 밖으로 보며 접두사 20여 개를 비교하던 것을, scope 이름별 판정
+    (보간인지·연산자인지·색 클래스)을 `ScopeRules`에 기억해 한 번만 한다. 이름 수 상한 `HighlightScopeRuleCacheMaxEntries`(4,096)를 넘으면 기억하지 않는다.
+    옛 판정과 무작위 scope 목록 20만 개에서 같고, 그 비교 시간이 71ms → 31ms(토큰화 자체가 주된 비용이라 체감은 작다).
 - **스타일:** `viewer.css`의 `--code-*` 변수 8개(테마 블록마다)와 `.tk-*` 규칙. 테마를 바꿔도 다시 렌더링하지 않는다(CSS 변수만 바뀐다). 색 값은 03 §6.1.
 - **도움말 창:** `RenderBody`만 부르므로 색을 입히지 않는다(같은 블록을 뷰어에서 이미 입혔다면 기억에서 나온다).
 - **배포:** `TextMateSharp.dll`(0.15MB)·`TextMateSharp.Grammars.dll`(6.7MB)·`Onigwrap.dll`·네이티브 `libonigwrap.dll`(win-x64 0.5MB)이 배포본에 더해진다.
@@ -1848,11 +1851,14 @@ WebView2의 찾기 API(`CoreWebView2.Find`)를 기본 찾기 창 없이 쓰고, 
 **F-49 글자 수.** Core `TextStatistics.Measure(markdown)` → `TextStatistics(int Characters, int ReadingMinutes)`.
 `Markdown.ToPlainText(markdown, 같은 파이프라인)`의 결과에서 공백(`char.IsWhiteSpace`)이 아닌 글자를 `Rune` 단위로 센다(이모지 한 개 = 1).
 읽는 시간은 `ceil(Characters / ReadingCharactersPerMinute)`, 0자는 0분. 문서를 한 번 더 해석하므로 **문서를 보여 준 뒤** 센다 —
-`DocumentViewModel`이 화면에 보낸 다음(파일 읽기·다시 읽기, 편집 탭 보이기, 편집 미리보기) `StartStatistics(text)`가 스레드 풀에서 세어
+`DocumentViewModel`이 화면에 보낸 다음(파일 읽기·다시 읽기, 편집 탭 보이기, 편집 미리보기) `StartStatistics(document)`가 스레드 풀에서 세어
 `Statistics`에 둔다. 한 번에 하나만 센다: 세는 동안 온 새 글은 마지막 것만 기억했다가 끝난 뒤 센다. 세는 사이 다른 글을 보여 줬으면 결과를 버린다.
 `StatisticsText`(`글자 {0:N0}자 · 약 {1}분` / `… · 1분 미만`)를 상태 표시줄이 묶는다. 문서가 보이지 않으면 `null`.
 측정(2026-12-06, Release, 레포 밖 콘솔, PC가 바쁜 상태): 98KB 일반 문서 변환 39.0ms·세기 23.8ms, 98KB 코드 문서 4.9ms·3.1ms(중앙값 20회) —
 그리기 전에 셌다면 일반 문서 표시가 약 60% 늦어졌다.
+2026-12-10, 성능: 다시 해석하지 않는다 — `MarkdownRenderer.RenderBody(…, out document)`가 본문을 만들며 해석한 문서를 넘기고
+`TextStatistics.Measure(MarkdownDocument)`가 `ToPlainText`와 같은 설정의 렌더러(HTML 태그·속성 끔)로 글자만 꺼낸다. 본문을 만들며 더한 것(표 칸 하이픈 span,
+`data-line`)은 이 렌더러가 쓰지 않아 결과가 같다(레포의 .md 11개와 견본에서 확인, `TextStatisticsTests`). 168KB 문서에서 세기 5.8ms → 0.7ms(해석이 대부분이었다).
 
 **F-50 편집 내용 백업.**
 - **위치:** `%LOCALAPPDATA%\MDFileViewer\recovery\<세션 GUID>\`. 세션 폴더마다 `session.lock`(실행하는 동안 `FileShare.None`으로 열어 둔다)과

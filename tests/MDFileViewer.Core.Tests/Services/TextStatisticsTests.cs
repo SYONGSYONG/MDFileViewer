@@ -71,6 +71,24 @@ public sealed class TextStatisticsTests
     }
 
     [Theory]
+    [InlineData("---\ntitle: 안 보임\n---\n\n# 제목\n\n**굵게** [링크](https://example.com) `코드`\n")]
+    [InlineData("| 이름 | 날짜 |\n|---|---|\n| a-b 2026-12-09 | x--y foo-bar-baz |\n")]
+    [InlineData("> [!NOTE]\n> 노트 <b>원시 html</b>\n\n- [x] 끝냄[^1]\n\n[^1]: 각주\n")]
+    [InlineData("```csharp\nvar x = 1;\n```\n\n```mermaid\ngraph TD\n```\n")]
+    public void Measure_DocumentRenderedForDisplay_CountsSameAsText(string markdown)
+    {
+        // Arrange — 표시가 해석·고친 문서(표 칸 하이픈 span, 줄 번호)를 넘겨받아 다시 해석하지 않는다 (02 §17.34)
+        MarkdownRenderer.RenderBody(markdown, withSourceLines: true, out _, out var document);
+
+        // Act
+        var fromDocument = TextStatistics.Measure(document);
+
+        // Assert
+        Assert.Equal(TextStatistics.Measure(markdown), fromDocument);
+        Assert.Equal(MarkdownRenderer.ToPlainText(markdown), MarkdownRenderer.ToPlainText(document));
+    }
+
+    [Theory]
     [InlineData(1234, 3, "글자 1,234자 · 약 3분")]
     [InlineData(8, 1, "글자 8자 · 1분 미만")]
     [InlineData(500, 1, "글자 500자 · 약 1분")]

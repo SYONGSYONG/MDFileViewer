@@ -50,6 +50,9 @@ public static class CodeHighlighter
 
     private const string OperatorScope = "keyword.operator";
 
+    // scope 이름별 판정. 토큰마다 scope를 안에서 밖으로 보며 접두사 20여 개를 비교하던 것을 이름마다 한 번만 한다(2026-12-09, 성능)
+    private static readonly ConcurrentDictionary<string, ScopeRule> ScopeRules = new(StringComparer.Ordinal);
+
     // TextMateSharp가 여러 스레드에서 같이 써도 되는지 확인하지 못해 토큰화와 문법 로딩을 한 줄로 세운다
     private static readonly Lock TokenizerGate = new();
 
@@ -323,24 +326,53 @@ public static class CodeHighlighter
     {
         for (var index = scopes.Count - 1; index >= 0; index--)
         {
-            var scope = scopes[index];
-            if (EmbeddedCodeScopes.Any(embedded => IsScope(scope, embedded)))
+            var rule = RuleOf(scopes[index]);
+            if (rule.IsEmbeddedCode)
             {
                 return null;
             }
 
             // 기호 연산자(=, +)는 본문색으로 두고, 글자로 된 연산자(new, and, typeof)만 키워드 색을 입힌다
-            if (IsScope(scope, OperatorScope) && !char.IsLetter(firstCharacter))
+            if (rule.IsOperator && !char.IsLetter(firstCharacter))
             {
                 return null;
             }
 
-            foreach (var (prefix, cssClass) in ScopeClasses)
+            if (rule.CssClass is not null)
             {
-                if (IsScope(scope, prefix))
-                {
-                    return cssClass;
-                }
+                return rule.CssClass;
+            }
+        }
+
+        return null;
+    }
+
+    private static ScopeRule RuleOf(string scope)
+    {
+        if (ScopeRules.TryGetValue(scope, out var rule))
+        {
+            return rule;
+        }
+
+        rule = new ScopeRule(
+            EmbeddedCodeScopes.Any(embedded => IsScope(scope, embedded)),
+            IsScope(scope, OperatorScope),
+            ClassOfScope(scope));
+        if (ScopeRules.Count < AppConstants.HighlightScopeRuleCacheMaxEntries)
+        {
+            ScopeRules.TryAdd(scope, rule);
+        }
+
+        return rule;
+    }
+
+    private static string? ClassOfScope(string scope)
+    {
+        foreach (var (prefix, cssClass) in ScopeClasses)
+        {
+            if (IsScope(scope, prefix))
+            {
+                return cssClass;
             }
         }
 
@@ -350,4 +382,7 @@ public static class CodeHighlighter
     // `comment`는 `comment`와 `comment.line…`에 맞고 `commentary`에는 맞지 않는다
     private static bool IsScope(string scope, string prefix) =>
         scope.StartsWith(prefix, StringComparison.Ordinal) && (scope.Length == prefix.Length || scope[prefix.Length] == '.');
+
+    /// <summary>scope 이름 하나의 판정: 보간 등 안쪽 코드인지, 연산자인지, 맞는 색 클래스(없으면 <c>null</c>).</summary>
+    private readonly record struct ScopeRule(bool IsEmbeddedCode, bool IsOperator, string? CssClass);
 }

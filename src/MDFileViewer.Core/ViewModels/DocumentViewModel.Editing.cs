@@ -494,7 +494,7 @@ public sealed partial class DocumentViewModel
         {
             var body = await RenderBodyAsync(text, token);
             await _viewer.ShowDocumentAsync(body.Html, tab.FilePath, token);
-            StartStatistics(text);
+            StartStatistics(body.Document);
             var format = tab.Format ?? new TextFileFormat(TextEncodingKind.Utf8, LineEnding.CrLf);
             var metadata = tab.KnownMetadata ?? new FileMetadata(0, _timeProvider.GetUtcNow());
             ShowLoaded(tab.FilePath, new TextFileContent(text, format, tab.HasDecodingErrors), metadata, token.IsCancellationRequested);
@@ -570,7 +570,7 @@ public sealed partial class DocumentViewModel
             await _viewer.UpdateBodyAsync(body.Html, CancellationToken.None);
             if (ReferenceEquals(ActiveTab?.Buffer, buffer))
             {
-                StartStatistics(text);
+                StartStatistics(body.Document);
             }
 
             // 그리는 사이 탭을 바꿨으면 화면은 다른 문서다 — 이 글의 색을 그 위에 입히지 않는다

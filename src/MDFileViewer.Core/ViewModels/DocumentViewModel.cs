@@ -1,3 +1,4 @@
+using Markdig.Syntax;
 using MDFileViewer.Core.Abstractions;
 using MDFileViewer.Core.Models;
 using MDFileViewer.Core.Mvvm;
@@ -41,7 +42,7 @@ public sealed partial class DocumentViewModel : ObservableObject
     private bool _isDocumentVisible;
     private TextStatistics? _statistics;
     private long _statisticsVersion;
-    private string? _queuedStatisticsText;
+    private MarkdownDocument? _queuedStatisticsDocument;
     private string? _filePath;
     private TextFileContent? _content;
     private FileMetadata? _metadata;
@@ -235,7 +236,7 @@ public sealed partial class DocumentViewModel : ObservableObject
             var (content, body) = await ReadAndRenderAsync(path, token);
             isDisplaying = true;
             await _viewer.ShowDocumentAsync(body.Html, path, token);
-            StartStatistics(content.Text);
+            StartStatistics(body.Document);
 
             // 표시가 끝났으면 화면에는 이 문서가 있다. 그사이 새 요청에 밀렸더라도 경로·상태 표시줄은 화면을 따라야 한다.
             var isSuperseded = token.IsCancellationRequested;
@@ -293,7 +294,7 @@ public sealed partial class DocumentViewModel : ObservableObject
             var (content, body) = await ReadAndRenderAsync(path, token);
             isDisplaying = true;
             await _viewer.UpdateBodyAsync(body.Html, token);
-            StartStatistics(content.Text);
+            StartStatistics(body.Document);
             ShowLoaded(path, content, metadata, isSuperseded: token.IsCancellationRequested);
             if (!token.IsCancellationRequested)
             {
@@ -413,24 +414,25 @@ public sealed partial class DocumentViewModel : ObservableObject
     internal Task PendingStatistics { get; private set; } = Task.CompletedTask;
 
     /// <summary>
-    /// 글자 수(01 F-49)는 문서를 보여 준 뒤 뒤에서 센다 — 문서를 한 번 더 해석하므로(98KB 문서 약 24ms), 그리기 전에 세면 그만큼 문서가
-    /// 늦게 뜬다(02 §17.34). 한 번에 하나만 센다: 세는 동안 새 글이 오면 그 글만 기억했다가 끝난 뒤 한 번 더 센다(편집 중 입력마다 겹치지 않게).
+    /// 글자 수(01 F-49)는 문서를 보여 준 뒤 뒤에서 센다 — 그리기 전에 세면 그만큼 문서가 늦게 뜬다(02 §17.34).
+    /// 본문을 만들 때 해석한 문서를 받아 다시 해석하지 않는다(168KB 문서에서 약 5.8ms → 0.7ms, 2026-12-09).
+    /// 한 번에 하나만 센다: 세는 동안 새 글이 오면 그 글만 기억했다가 끝난 뒤 한 번 더 센다(편집 중 입력마다 겹치지 않게).
     /// </summary>
-    private void StartStatistics(string text)
+    private void StartStatistics(MarkdownDocument document)
     {
         _statisticsVersion++;
-        if (_queuedStatisticsText is not null || !PendingStatistics.IsCompleted)
+        if (_queuedStatisticsDocument is not null || !PendingStatistics.IsCompleted)
         {
-            _queuedStatisticsText = text;
+            _queuedStatisticsDocument = document;
             return;
         }
 
-        PendingStatistics = MeasureStatisticsAsync(text);
+        PendingStatistics = MeasureStatisticsAsync(document);
     }
 
-    private async Task MeasureStatisticsAsync(string text)
+    private async Task MeasureStatisticsAsync(MarkdownDocument document)
     {
-        for (var next = text; next is not null; next = TakeQueuedStatisticsText())
+        for (var next = document; next is not null; next = TakeQueuedStatisticsDocument())
         {
             var version = _statisticsVersion;
             try
@@ -450,10 +452,10 @@ public sealed partial class DocumentViewModel : ObservableObject
         }
     }
 
-    private string? TakeQueuedStatisticsText()
+    private MarkdownDocument? TakeQueuedStatisticsDocument()
     {
-        var queued = _queuedStatisticsText;
-        _queuedStatisticsText = null;
+        var queued = _queuedStatisticsDocument;
+        _queuedStatisticsDocument = null;
         return queued;
     }
 

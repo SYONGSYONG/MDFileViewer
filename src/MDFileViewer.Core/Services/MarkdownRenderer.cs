@@ -70,10 +70,18 @@ public static class MarkdownRenderer
     /// 불러야 화면이 바뀐다. <c>false</c>면 그 결과는 이 본문과 같거나 <c>null</c>이므로 부르지 않는다(편집 미리보기마다 문서를 한 번 더
     /// 해석·렌더링하지 않게).
     /// </param>
-    public static string RenderBody(string markdown, bool withSourceLines, out bool needsHighlight)
+    public static string RenderBody(string markdown, bool withSourceLines, out bool needsHighlight) =>
+        RenderBody(markdown, withSourceLines, out needsHighlight, out _);
+
+    /// <inheritdoc cref="RenderBody(string, bool, out bool)"/>
+    /// <param name="document">
+    /// 해석한 문서. 본문을 만들며 고친 것(표 칸의 하이픈 단어 span, 줄 번호)은 보이는 글자를 바꾸지 않으므로 <see cref="ToPlainText(MarkdownDocument)"/>에
+    /// 그대로 넘겨 글자 수를 셀 수 있다 — 편집 미리보기마다 문서를 한 번 더 해석하지 않게(02 §17.34).
+    /// </param>
+    internal static string RenderBody(string markdown, bool withSourceLines, out bool needsHighlight, out MarkdownDocument document)
     {
         ArgumentNullException.ThrowIfNull(markdown);
-        var document = Markdown.Parse(markdown, Pipeline);
+        document = Markdown.Parse(markdown, Pipeline);
         var hasPendingBlock = false;
         var html = ToBodyHtml(
             document,
@@ -90,6 +98,21 @@ public static class MarkdownRenderer
 
     /// <summary>문서에서 보이는 글자만 꺼낸다(글자 수 세기, 01 F-49). 표시와 같은 파이프라인이라 front matter는 빠진다.</summary>
     internal static string ToPlainText(string markdown) => Markdown.ToPlainText(markdown, Pipeline);
+
+    /// <summary>
+    /// 이미 해석한 문서에서 보이는 글자만 꺼낸다. <see cref="ToPlainText(string)"/>(Markdig `ToPlainText`)와 같은 설정의 렌더러로 그린다 —
+    /// HTML 태그·속성을 쓰지 않으므로 <see cref="RenderBody(string, bool, out bool, out MarkdownDocument)"/>가 더한 span·줄 번호는 결과에 없다.
+    /// </summary>
+    internal static string ToPlainText(MarkdownDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        using var writer = new StringWriter();
+        var renderer = new HtmlRenderer(writer) { EnableHtmlForBlock = false, EnableHtmlForInline = false, EnableHtmlEscape = false };
+        Pipeline.Setup(renderer);
+        renderer.Render(document);
+        writer.Flush();
+        return writer.ToString();
+    }
 
     /// <summary>
     /// 예열에 쓰는 견본. 흔한 문법(제목·강조·링크·목록·체크 목록·표·코드 블록·인용·원시 HTML)을 한 번씩 지나가게 한다.

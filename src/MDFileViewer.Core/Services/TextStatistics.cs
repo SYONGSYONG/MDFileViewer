@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Markdig.Syntax;
 
 namespace MDFileViewer.Core.Services;
 
@@ -12,7 +13,15 @@ public sealed record TextStatistics(int Characters, int ReadingMinutes)
     public static TextStatistics Measure(string markdown)
     {
         ArgumentNullException.ThrowIfNull(markdown);
-        var characters = CountVisible(MarkdownRenderer.ToPlainText(markdown));
+        return FromPlainText(MarkdownRenderer.ToPlainText(markdown));
+    }
+
+    /// <summary>표시하며 이미 해석한 문서를 센다 — 다시 해석하지 않는다. UI 스레드 밖에서 부른다.</summary>
+    internal static TextStatistics Measure(MarkdownDocument document) => FromPlainText(MarkdownRenderer.ToPlainText(document));
+
+    private static TextStatistics FromPlainText(string plainText)
+    {
+        var characters = CountVisible(plainText);
         var minutes = (characters + AppConstants.ReadingCharactersPerMinute - 1) / AppConstants.ReadingCharactersPerMinute;
         return new TextStatistics(characters, minutes);
     }
