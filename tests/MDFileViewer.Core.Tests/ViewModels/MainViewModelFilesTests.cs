@@ -439,7 +439,8 @@ public sealed class MainViewModelFilesTests
         var tree = new FolderTreeViewModel(_treeService, _logger, new FavoritesList([]), NullFolderWatcher.Instance, _time);
         var document = new DocumentViewModel(
             _codec, _viewer, _dialogs, _logger, _time, _ => new FileMetadata(1, _time.GetUtcNow()), new FakeTextBufferFactory());
-        var services = new MainServices(_dialogs, new FakeShellLauncher(), _logger, _time) { FileExists = _codec.Exists, DirectoryExists = _treeService.FolderExists, Files = _files };
+        var services = new MainServices(_dialogs, new FakeShellLauncher(), _logger, _time) { FileExists = _codec.Exists, DirectoryExists = _treeService.FolderExists, Files = _files,
+            Codec = _codec, FileFinder = new FakeMarkdownFileFinder() };
         return new MainViewModel(tree, document, _viewer, services);
     });
 

@@ -1495,11 +1495,25 @@ WebView2의 찾기 API(`CoreWebView2.Find`)를 기본 찾기 창 없이 쓰고, 
   찾은 개수, 편집기의 `F3`, 제목 단계 값이 두 곳에 있다는 주석. **고치지 않고 남긴 것:**
   - `Ctrl+Alt`를 `AltGr`로 쓰는 자판에서는 `Ctrl+Alt+숫자`가 글자 입력(`@`·`#` 등)을 막는다(추정 — 그런 자판으로 확인하지 않았다). UI가 한국어뿐이라 두었다.
   - 인라인 서식은 양 끝의 기호 개수만 본다 — 굵은 글 둘이 맞붙은 곳(`**가**|**나**`)이나 기호 쌍 둘에 걸친 선택에서는 엉뚱하게 벗기거나 합친다.
-  - 여러 문단에 걸친 굵게·링크는 기호가 줄바꿈을 건너 Markdown이 서식으로 보지 않는다(01 F-28 알려진 한계).
+  - 여러 문단에 걸친 굵게·링크는 기호가 줄바꿈을 건너 Markdown이 서식으로 보지 않는다(01 F-28 알려진 한계). → 굵게·기울임·취소선은 2026-12-14에 고쳤다(아래).
   - 줄 서식의 정규식은 코드 블록·가로줄(`- - -`)을 가리지 않는다. 제목 단계 표시도 코드 블록 안의 `# 주석`을 제목으로 본다.
   - 서식·찾기마다 `Document.Text`로 문서 전체 글을 만든다(O(n)). 수 MB까지는 문제없을 것으로 보지만 재지 않았다.
   - 도구 모음 버튼은 Tab으로 닿지 않는다(03 §2.2 — 의도한 것, 키보드는 단축키).
 - **확인하지 못한 것:** 실제 앱에서의 키(한글 입력 상태의 `` Ctrl+` ``·`Ctrl+Shift+숫자`·`Ctrl+Alt+숫자`), 도구 모음 모양(밝게·어둡게), 실행 취소 단위.
+- **보완 (2026-12-14, 01 F-28·F-33·F-42):**
+  - `MarkdownFormatter.Spans.cs` — `ToggleInlineSpans`: 굵게·기울임·취소선의 선택이 여러 줄이면 줄마다 앞 기호(들여쓰기·`>`·`#`·목록·작업 칸, `InlinePrefix` 정규식)와 앞뒤 공백을 뺀 조각으로 나눈다.
+    빈 줄·울타리 줄(```` ``` ````·`~~~`)·`|`로 시작하는 표 줄은 건너뛴다. 조각이 하나 이하면 예전 `ToggleInline`. 모든 조각이 이미 감싸였으면 모두 벗기고, 아니면 안 감싼 조각만 감싼다.
+    바꾼 범위 전체를 `TextEdit` 하나로 돌려주므로 실행 취소는 한 단계다.
+  - `ToggleInline`은 `*`·`**`를 벗길 때 `_`·`__`도 본다(`VariantsOf`). `_`는 바깥에 글자·숫자가 붙어 있으면(`snake_case`) 벗기지 않는다(`IsEmphasisBoundary`).
+    `IsApplied`는 `*`·`_` 하나짜리 기호에서 길이 1 또는 3만 기울임으로 본다(`**`가 기울임 둘로 보이지 않게). 코드 기호는 예전처럼 1개 이상.
+  - 링크: `TryUnwrapLink` — 커서·선택이 그 줄의 `[글](주소)` 안이면 `글`만 남기고 선택한다. 앞에 `!`가 있는 그림은 벗기지 않는다(새 링크를 넣는다).
+  - 코드 블록 판정: `MarkdownCodeBlocks.Contains(text, offset)` — 울타리·들여쓰기 기호가 없으면 바로 거짓, 있으면 `MarkdownRenderer.Parse`(표시와 같은 파이프라인)의
+    `CodeBlock`(머리말 제외) 범위로 본다. 닫히지 않은 울타리는 Markdig `Span`이 여는 줄뿐이라 마지막 줄의 끝까지로 넓힌다.
+    `ListContinuation`(F-33)과 `ListRenumbering.RenumberList`(F-42)가 코드 블록 안에서는 `null`(보통의 동작)을 돌려준다.
+  - 같은 번호 목록: `ListRenumbering.RepeatedNumber` — 같은 목록의 형제(위·아래)가 하나 이상 있고 번호가 모두 같으면 그 번호 표시를 돌려준다.
+    `ListContinuation`은 그 번호를 그대로 넣고 아래를 다시 매기지 않는다.
+  - 테스트: `MarkdownFormatterTests`(`Bold_SelectionOverLines_WrapsEachLine`·`Italic_UnwrapsUnderscoreButNotInsideWords`·`Bold_UnwrapsDoubleUnderscore`·`Link_InsideLinkUnwraps`),
+    `ListContinuationTests`(`OnEnter_InsideCodeBlock_ReturnsNull` 등), `ListRenumberingTests`(`OnEnter_InListNumberedAllTheSame_KeepsTheNumber`·`RenumberList_InsideCodeBlock_ReturnsNull`).
 
 ### 17.20 그림 붙여넣기 (01 F-29, 2026-11-25)
 
@@ -1940,6 +1954,37 @@ WebView2의 찾기 API(`CoreWebView2.Find`)를 기본 찾기 창 없이 쓰고, 
   편집기: 같은 문서로 다시 보일 때도 되돌린다. 남긴 것(LOW): 3초가 지나 늦게 그려진 그림, 브라우저 스크롤 고정(scroll anchoring)이 따라가기를 일찍 끝낼 수 있음.
 - 테스트: `ViewerScrollPositionTests`, `MainViewModelViewPositionTests`(느린 뷰어·마지막 클릭·다시 그리기 포함), `ViewerTemplateTests.Features`. 편집기 위치는 WPF라 실제 앱에서 확인한다(05 29-5).
 
+### 17.37 이름 바꾸기·옮기기 뒤 따라가기와 링크 고치기 (01 F-27·F-43·F-44·F-55, 2026-12-14)
+
+새 패키지 없음.
+
+- **목록이 새 경로를 따라가기:** `MainViewModel.FollowPathInLists(oldPath, newPath)` — 파일 이름 바꾸기(`RenameFileAsync`)와 폴더 이름 바꾸기·옮기기(`FollowMovedPathAsync`) 뒤에 부른다.
+  `RecentList.Rebase`(최근 문서·최근 폴더 — 안의 경로를 바꾸고, 겹치면 앞의 것만 두고, 바뀐 것이 있을 때만 `Changed` 한 번),
+  `NavigationHistory.Rebase`(바꾼 뒤 이웃한 같은 항목을 합친다), 찾는 범위 `SearchScopeFolder`(옮긴 것 안이면). 경로 계산은 `PathScope.IsInside`·`Rebase`.
+- **펼친 폴더 유지:** 옮기기 전에 `FolderTreeViewModel.ExpandedFoldersInside(path)`(읽어 둔 노드 중 펼친 폴더), 다시 읽은 뒤 `RestoreExpandedAsync` →
+  `ExpandFoldersAsync`(새 경로로 바꿔 짧은 것부터 펼친다). 폴더 이름 바꾸기와 잘라내 붙이기에서 쓴다.
+- **링크 찾기:** `Core/Services/LinkRewriter` — `FindFixes(markdown, oldDocumentPath, newDocumentPath, movedOldPath, movedNewPath)` → `LinkFix(Start, Length, Url)` 목록,
+  `Apply(markdown, fixes)`는 뒤에서부터 바꾼다.
+  - 파이프라인은 표시와 같은 확장 + `UsePreciseSourceLocation` — `LinkInline.UrlSpan`·`LinkReferenceDefinition.UrlSpan`이 원문의 주소 자리를 준다.
+    그 자리의 글이 주소(또는 `<주소>`)와 같을 때만 쓴다. 참조 링크(`[글][이름]`)는 정의 쪽을, 자동 링크는 쓰지 않는다. 코드·원시 HTML은 `LinkInline`이 아니라 저절로 빠진다.
+    `](`·`]:`가 없는 문서는 해석하지 않는다.
+  - 주소: `#`·`?`·`/`·`\`로 시작하거나 첫 구분자 앞에 `:`(스킴·드라이브)가 있으면 건너뛴다. `#…`·`?…`를 떼고 퍼센트 인코딩을 풀고 `\`→`/`, 옛 문서 폴더 기준의
+    전체 경로 → 옮긴 것 안이면 새 경로로 → 옛·새 문서 폴더 기준 상대 경로를 서수 비교해 같으면 둔다(대소문자만 바뀐 이름은 고친다). 다른 드라이브(뿌리가 남는 상대 경로)는 둔다.
+  - 적기: `./`·끝 `/`·`%20` 쓰임을 따르고, `%`는 `%25`로, 공백·괄호·꺾쇠가 있거나 원래 꺾쇠였으면 `<…>`.
+- **흐름:** `MainViewModel.Links.cs` `OfferLinkFixesAsync(oldPath, newPath, doneStatus)` — 파일 이름 바꾸기, 폴더 이름 바꾸기, 잘라내 붙이기가 끝난 뒤(트리·탭을 맞춘 뒤) 부른다.
+  1. `IsFileOperationRunning` 동안 `Task.Run`으로 문서를 모은다 — 옮긴 문서(폴더면 `IMarkdownFileFinder`로 그 안), 찾는 범위 폴더(옮기기 **전**의 범위를 새 경로로 바꾼 값 — 옮긴 뒤 트리에서 옮긴 폴더를 고르면 범위가 그 폴더로 좁아지기 때문, CI에서 찾음). 중복 없이
+     `AppConstants.LinkFixMaxFiles`(5,000)까지. `ITextFileCodec.ReadAsync`로 읽고 `HasDecodingErrors`·`LargeFileWarningBytes` 넘는 것은 건너뛴다.
+     옮긴 것 안의 문서는 옛 경로를 `PathScope.Rebase(path, newPath, oldPath)`로 되돌려 `FindFixes`에 준다. 읽기 실패는 로그(예외 종류만)만.
+  2. 저장하지 않은 탭(`IsDirty`)의 문서를 빼고, 남은 것이 있으면 `IDialogService.Confirm(LinkFixTitle, …, LinkFixButton)` — 문서 이름 `LinkFixListedFiles`(5)개, 나머지 수, 뺀 수.
+     없거나 취소하면 `doneStatus`를 다시 보인다(확인하는 동안 상태 줄에 "확인하는 중"을 썼다).
+  3. 읽을 때의 `TextFileFormat`으로 `WriteAsync`. 실패한 문서는 세기만 하고 계속한다. 쓴 문서의 탭은 `DocumentViewModel.RefreshRewrittenTabAsync` —
+     보이는 탭은 `ReloadActiveTabAsync`, 편집 중인 다른 탭은 버퍼를 읽은 내용으로 바꾸고(`ReplaceText`, 읽는 사이 입력이 있었으면 두기) `KnownMetadata`·`Format`을 맞춘다.
+     보기 모드의 다른 탭은 보여 줄 때 다시 읽는다.
+- **사용자 결정(2026-12-14):** 확인 범위 = 찾는 범위 폴더(전체 드라이브를 훑지 않는다), 묻고 고친다(말없이 고치지 않는다).
+- **남긴 것:** `/`로 시작하는 주소와 원시 HTML의 `href`·`src`는 고치지 않는다. 찾는 범위 밖 문서는 확인하지 않는다. 읽고 쓰는 사이에 바깥에서 바뀐 문서는 덮어쓴다(확인 창이 떠 있는 동안).
+- **테스트:** `LinkRewriterTests`(운영체제의 경로로 — Linux에서도 돈다), `MainViewModelLinkFixTests`(이름 바꾸기·옮기기·폴더, 취소, 고칠 것 없음, 저장 안 한 탭, 보이는 탭, 편집 탭, 쓰기 실패),
+  `RecentListTests`·`NavigationHistoryTests`의 `Rebase_*`, `MainViewModelFoldersTests`의 펼침 유지 2개. `FakeFileOperations`는 옮긴 md 파일의 내용을 가지고 간다(`FakeTextFileCodec.Move`).
+
 ## 변경 이력
 
 - 2026-11-17: 최초 작성 — 스택, 의존성(승인 3·요청 4), 구조, 렌더링 안 A/B, 셸 통합 레지스트리, 설정 스키마, PoC 6건, 테스트 전략.
@@ -2017,3 +2062,4 @@ WebView2의 찾기 API(`CoreWebView2.Find`)를 기본 찾기 창 없이 쓰고, 
 - 2026-12-08: §17.35 크게 보기 확대·축소(transform, 휠·끌기·더블클릭).
 - 2026-12-08: §17.36 탭을 오갈 때 보던 곳 유지(01 F-54).
 - 2026-12-08: §17.36 코드 리뷰 반영(시간 한도, 마지막 클릭, 한 번 쓰고 지우기, 숨긴 블록, 이분 탐색, 따라가기 정리).
+- 2026-12-14: §17.19 보완(여러 문단 서식, `_`·`__`·링크 벗기기, 코드 블록 판정, 같은 번호 목록), §17.37 이름 바꾸기·옮기기 뒤 따라가기와 링크 고치기(01 F-55).

@@ -12,6 +12,8 @@ public static partial class MarkdownFormatter
     private const string ItalicMarker = "*";
     private const string StrikethroughMarker = "~~";
     private const string CodeMarker = "`";
+    private const char AsteriskSymbol = '*';
+    private const char UnderscoreSymbol = '_';
 
     // 기울임(*)과 굵게(**)는 같은 글자를 쓴다 — 별표가 이어진 개수로 가린다. 하나는 기울임, 둘은 굵게, 셋은 둘 다
     private const int ItalicOnlyRun = 1;
@@ -32,11 +34,11 @@ public static partial class MarkdownFormatter
 
         return format switch
         {
-            MarkdownFormat.Bold => ToggleInline(text, selectionStart, selectionLength, BoldMarker),
-            MarkdownFormat.Italic => ToggleInline(text, selectionStart, selectionLength, ItalicMarker),
-            MarkdownFormat.Strikethrough => ToggleInline(text, selectionStart, selectionLength, StrikethroughMarker),
+            MarkdownFormat.Bold => ToggleInlineSpans(text, selectionStart, selectionLength, BoldMarker),
+            MarkdownFormat.Italic => ToggleInlineSpans(text, selectionStart, selectionLength, ItalicMarker),
+            MarkdownFormat.Strikethrough => ToggleInlineSpans(text, selectionStart, selectionLength, StrikethroughMarker),
             MarkdownFormat.Code => ToggleCode(text, selectionStart, selectionLength),
-            MarkdownFormat.Link => InsertLink(text, selectionStart, selectionLength),
+            MarkdownFormat.Link => TryUnwrapLink(text, selectionStart, selectionLength) ?? InsertLink(text, selectionStart, selectionLength),
             >= MarkdownFormat.Paragraph and <= MarkdownFormat.Heading6 =>
                 ApplyToLines(text, selectionStart, selectionLength, lines => SetHeading(lines, format - MarkdownFormat.Paragraph)),
             MarkdownFormat.BulletList or MarkdownFormat.NumberedList or MarkdownFormat.TaskList =>
@@ -50,24 +52,55 @@ public static partial class MarkdownFormatter
     {
         // 선택 끝의 공백은 기호 밖에 둔다 — `**글 **`은 Markdown이 굵게로 보지 않는다. 공백뿐인 선택은 커서로 다룬다
         var (start, length) = TrimSelection(text, selectionStart, selectionLength);
+
+        // 넣을 때는 늘 별표를 쓰고, 벗길 때는 밑줄로 쓴 것(`_글_`, `__글__`)도 벗긴다
+        foreach (var variant in VariantsOf(marker))
+        {
+            if (TryUnwrap(text, start, length, variant) is { } unwrapped)
+            {
+                return unwrapped;
+            }
+        }
+
+        return new TextEdit(start, length, marker + text.Substring(start, length) + marker, start + marker.Length, length);
+    }
+
+    private static TextEdit? TryUnwrap(string text, int start, int length, string marker)
+    {
         var end = start + length;
         var size = marker.Length;
         var symbol = marker[0];
 
         // 기호까지 선택한 경우: «**글**» → «글»
-        if (length >= size * 2 && IsApplied(marker, RunForward(text, start, end, symbol)) && IsApplied(marker, RunBackward(text, end, start, symbol)))
+        if (length >= size * 2 && IsApplied(marker, RunForward(text, start, end, symbol)) && IsApplied(marker, RunBackward(text, end, start, symbol))
+            && IsEmphasisBoundary(text, symbol, start - 1, end))
         {
             return new TextEdit(start, length, text.Substring(start + size, length - (size * 2)), start, length - (size * 2));
         }
 
         // 기호 안쪽만 선택했거나 빈 기호 쌍 사이에 커서가 있는 경우: **«글»** → «글», **|** → |
-        if (IsApplied(marker, RunBackward(text, start, 0, symbol)) && IsApplied(marker, RunForward(text, end, text.Length, symbol)))
+        if (IsApplied(marker, RunBackward(text, start, 0, symbol)) && IsApplied(marker, RunForward(text, end, text.Length, symbol))
+            && IsEmphasisBoundary(text, symbol, start - size - 1, end + size))
         {
             return new TextEdit(start - size, length + (size * 2), text.Substring(start, length), start - size, length);
         }
 
-        return new TextEdit(start, length, marker + text.Substring(start, length) + marker, start + size, length);
+        return null;
     }
+
+    private static IEnumerable<string> VariantsOf(string marker)
+    {
+        yield return marker;
+        if (marker[0] == AsteriskSymbol)
+        {
+            yield return new string(UnderscoreSymbol, marker.Length);
+        }
+    }
+
+    // 밑줄은 낱말 안에서 강조가 되지 않는다(`snake_case_name`) — 기호 바깥이 글자·숫자면 강조로 보지 않는다
+    private static bool IsEmphasisBoundary(string text, char symbol, int before, int after) =>
+        symbol != UnderscoreSymbol
+        || ((before < 0 || !char.IsLetterOrDigit(text[before])) && (after >= text.Length || !char.IsLetterOrDigit(text[after])));
 
     private static TextEdit InsertLink(string text, int selectionStart, int selectionLength)
     {
@@ -89,12 +122,10 @@ public static partial class MarkdownFormatter
     private static bool IsUrl(string value) =>
         !value.Any(char.IsWhiteSpace) && UrlPrefixes.Any(prefix => value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
 
-    // 이어진 기호의 개수가 "이 서식이 적용돼 있다"는 뜻인지
-    private static bool IsApplied(string marker, int run) => marker switch
-    {
-        ItalicMarker => run is ItalicOnlyRun or BoldAndItalicRun,
-        _ => run >= marker.Length,
-    };
+    // 이어진 기호의 개수가 "이 서식이 적용돼 있다"는 뜻인지. 기울임(`*`, `_`)은 하나면 기울임, 셋이면 굵은 기울임이다
+    private static bool IsApplied(string marker, int run) => marker.Length == 1 && marker[0] is AsteriskSymbol or UnderscoreSymbol
+        ? run is ItalicOnlyRun or BoldAndItalicRun
+        : run >= marker.Length;
 
     private static (int Start, int Length) TrimSelection(string text, int start, int length)
     {

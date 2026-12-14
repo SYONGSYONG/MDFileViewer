@@ -84,6 +84,34 @@ public sealed class RecentList
     /// 저장할 목록. 그사이 다른 창이 설정 파일에 남긴 기록(<paramref name="saved"/>)을 이 창의 것 뒤에 잇는다 — 창 여럿을 쓰다
     /// 나중에 닫은 창이 먼저 닫은 창의 기록을 지우지 않게. 이 창에서 지웠으면 잇지 않는다.
     /// </summary>
+    /// <summary>
+    /// 이름을 바꾸거나 옮긴 파일·폴더를 따라간다 (01 F-27·F-43·F-44 보완): <paramref name="oldPath"/>와 그 안의 경로를 새 경로로 바꾼다.
+    /// 순서는 그대로 두고, 바꾼 결과가 이미 있는 항목과 같아지면 앞의 것만 남긴다.
+    /// </summary>
+    public void Rebase(string oldPath, string newPath)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(oldPath);
+        ArgumentException.ThrowIfNullOrEmpty(newPath);
+        var changed = false;
+        for (var index = 0; index < _paths.Count; index++)
+        {
+            if (PathScope.IsInside(_paths[index], oldPath))
+            {
+                _paths[index] = Normalize(PathScope.Rebase(_paths[index], oldPath, newPath));
+                changed = true;
+            }
+        }
+
+        if (!changed)
+        {
+            return;
+        }
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        _paths.RemoveAll(path => !seen.Add(path));
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
     public IReadOnlyList<string> MergedWith(IEnumerable<string> saved)
     {
         ArgumentNullException.ThrowIfNull(saved);

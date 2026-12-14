@@ -29,8 +29,8 @@ public sealed class ListContinuationTests
 
     [Theory]
     [InlineData("  - a¦", "  - a\n  - ¦")]
-    [InlineData("\t1. a¦", "\t1. a\n\t2. ¦")]
-    [InlineData("    - [x] d¦", "    - [x] d\n    - [ ] ¦")]
+    [InlineData("1. 위\n\t1. a¦", "1. 위\n\t1. a\n\t2. ¦")]
+    [InlineData("- 위\n    - [x] d¦", "- 위\n    - [x] d\n    - [ ] ¦")]
     public void OnEnter_IndentedItem_KeepsIndentation(string before, string expected) =>
         Assert.Equal(expected, PressEnter(before));
 
@@ -90,6 +90,26 @@ public sealed class ListContinuationTests
         Assert.NotNull(edit);
         Assert.Equal("- a\r\n- b\r\n- ¦\r\n끝", Apply(text, edit));
     }
+
+    // 01 F-33 보완(2026-12-14): 코드 블록 안의 목록·인용 모양 줄은 코드다 — 울타리, 인용 안 울타리, 들여쓴 코드 블록
+    [Theory]
+    [InlineData("```\n1. a¦\n```")]
+    [InlineData("~~~\n- a¦\n~~~")]
+    [InlineData("> ```\n> - a¦\n> ```")]
+    [InlineData("글\n\n    - a¦")]
+    [InlineData("```text\n> q¦")]
+    public void OnEnter_InsideCodeBlock_ReturnsNull(string before)
+    {
+        var (text, caret) = Parse(before);
+
+        Assert.Null(ListContinuation.OnEnter(text, caret, LineFeed));
+    }
+
+    [Theory]
+    [InlineData("```\n1. x\n```\n- a¦", "```\n1. x\n```\n- a\n- ¦")]
+    [InlineData("---\ntags:\n- a¦\n---\n", "---\ntags:\n- a\n- ¦\n---\n")]
+    [InlineData("- 목록\n    - 안쪽¦", "- 목록\n    - 안쪽\n    - ¦")]
+    public void OnEnter_OutsideCodeBlock_StillContinues(string before, string expected) => Assert.Equal(expected, PressEnter(before));
 
     [Fact]
     public void OnEnter_NumberTooLargeToIncrement_ReturnsNull()

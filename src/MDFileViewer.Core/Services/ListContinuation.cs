@@ -37,14 +37,17 @@ public static partial class ListContinuation
         var lineStart = caretOffset == 0 ? 0 : text.LastIndexOf(LineFeed, caretOffset - 1) + 1;
         var lineEnd = text.AsSpan(caretOffset).IndexOfAny(LineFeed, CarriageReturn) is var offset and >= 0 ? caretOffset + offset : text.Length;
         var line = text[lineStart..lineEnd];
-        if (ReadMarker(line) is not { } marker)
+        if (ReadMarker(line) is not { } found)
         {
             return null;
         }
 
-        // 커서가 기호 안이나 앞에 있으면 사용자는 기호 앞에서 줄을 나누려는 것이다
+        var marker = found;
+
+        // 커서가 기호 안이나 앞에 있으면 사용자는 기호 앞에서 줄을 나누려는 것이다.
+        // 코드 블록 안의 `1. `·`- `·`> `는 코드다 — 이어 쓰지 않는다(2026-12-14 고침, 인용 안·들여쓴 코드 블록 포함)
         var caretInLine = caretOffset - lineStart;
-        if (caretInLine < marker.Length)
+        if (caretInLine < marker.Length || MarkdownCodeBlocks.Contains(text, lineStart))
         {
             return null;
         }
@@ -53,6 +56,12 @@ public static partial class ListContinuation
         if (string.IsNullOrWhiteSpace(line[marker.Length..]))
         {
             return new TextEdit(lineStart, line.Length, string.Empty, lineStart, SelectionLength: 0);
+        }
+
+        // 번호를 모두 같게 적는 목록(`1.`, `1.`, …)은 그 번호를 그대로 잇고 아래 번호도 매기지 않는다(2026-12-14 고침)
+        if (marker.IsNumbered && ListRenumbering.RepeatedNumber(text, lineStart) is { } repeated)
+        {
+            marker = marker with { Next = repeated, IsNumbered = false };
         }
 
         var inserted = newLine + marker.Next;

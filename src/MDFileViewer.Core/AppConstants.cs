@@ -226,6 +226,12 @@ public static class AppConstants
     /// <summary>빠른 열기가 모으는 파일 수의 상한 (01 F-30). 넘으면 일부만 찾는다고 알린다.</summary>
     public const int QuickOpenMaxFiles = 20_000;
 
+    /// <summary>옮긴 뒤 링크를 확인하는 문서 수의 상한 (01 F-55). 넘는 문서는 확인하지 않는다 — 큰 폴더에서 오래 멈추지 않게 한다.</summary>
+    public const int LinkFixMaxFiles = 5_000;
+
+    /// <summary>링크 고치기 확인 창에 이름을 보여 주는 문서 수 (01 F-55). 나머지는 수만 알린다.</summary>
+    public const int LinkFixListedFiles = 5;
+
     /// <summary>빠른 열기 목록에 보여 주는 최대 수 (01 F-30).</summary>
     public const int QuickOpenMaxShown = 50;
 

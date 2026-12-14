@@ -30,12 +30,19 @@ public sealed class ListRenumberingTests
         Assert.Null(Renumber("01. a¦\n2. b"));
     }
 
-    [Fact]
-    public void OnEnter_InListNumberedAllOnes_ContinuesFromTheNewItem()
-    {
-        // 01 F-42 알려진 한계 — 모두 `1.`로 적은 목록도 새 항목 아래는 이어 매긴다
-        Assert.Equal("1. a\n2. ¦\n3. b\n4. c", PressEnter("1. a¦\n1. b\n1. c", "\n"));
-    }
+    // 01 F-42 보완(2026-12-14): 모두 같은 번호로 적은 목록은 그 번호를 잇고 아래 번호도 매기지 않는다. 항목이 하나면 차례대로 잇는다
+    [Theory]
+    [InlineData("1. a¦\n1. b\n1. c", "1. a\n1. ¦\n1. b\n1. c")]
+    [InlineData("1. a\n1. b¦", "1. a\n1. b\n1. ¦")]
+    [InlineData("  1) a\n  1) b¦", "  1) a\n  1) b\n  1) ¦")]
+    [InlineData("1. a¦", "1. a\n2. ¦")]
+    [InlineData("1. a\n1. b\n2. c¦", "1. a\n1. b\n2. c\n3. ¦")]
+    public void OnEnter_InListNumberedAllTheSame_KeepsTheNumber(string before, string expected) => Assert.Equal(expected, PressEnter(before, "\n"));
+
+    [Theory]
+    [InlineData("```\n1. a¦\n3. b\n```")]
+    [InlineData("> ```\n> 1. a¦\n> 3. b\n> ```")]
+    public void RenumberList_InsideCodeBlock_ReturnsNull(string before) => Assert.Null(Renumber(before));
 
     [Fact]
     public void FromChange_DoesNotSplitSurrogatePairs()

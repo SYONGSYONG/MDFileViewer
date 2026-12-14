@@ -106,6 +106,8 @@ public sealed partial class MainViewModel
         }
 
         // 글자 하나 다르지 않으면 할 일이 없다(대소문자만 바꾼 것은 바꾼다)
+        var expanded = Tree.ExpandedFoldersInside(oldPath);
+        var scope = SearchScopeFolder;
         if (string.Equals(newPath, oldPath, StringComparison.Ordinal)
             || !await RunUnwatchedAsync(oldPath, () => Task.FromResult(
                 TryFileOperation(() => _files.Rename(oldPath, newPath), "폴더 이름을 바꾸지 못했습니다.", UiText.RenameFailedMessage))))
@@ -115,8 +117,9 @@ public sealed partial class MainViewModel
 
         await FollowMovedPathAsync(oldPath, newPath);
         await ReloadFolderAsync(parentPath);
+        await RestoreExpandedAsync(expanded, oldPath, newPath);
         await SelectMovedFolderAsync(newPath);
-        ShowStatus(string.Format(UiText.DocumentRenamedFormat, Path.GetFileName(newPath)));
+        await OfferLinkFixesAsync(scope, oldPath, newPath, string.Format(UiText.DocumentRenamedFormat, Path.GetFileName(newPath)));
     }
 
     private async Task DeleteFolderAsync(TreeNodeViewModel node)
@@ -212,6 +215,16 @@ public sealed partial class MainViewModel
 
         Tree.FavoriteFolders.Rebase(oldPath, newPath);
         FollowHeldTransfer(oldPath, newPath);
+        FollowPathInLists(oldPath, newPath);
+    }
+
+    // 옮기기 전에 펼쳐 둔 폴더들을 새 자리에서 다시 펼친다(01 F-43 보완, 2026-12-14 — 전에는 접힌 채로 다시 나타났다)
+    private async Task RestoreExpandedAsync(IReadOnlyList<string> expanded, string oldPath, string newPath)
+    {
+        if (expanded.Count > 0)
+        {
+            await Tree.ExpandFoldersAsync(expanded.Select(path => PathScope.Rebase(path, oldPath, newPath)), CancellationToken.None);
+        }
     }
 
     // 바뀐 폴더 안에 보이는 문서가 있으면 그 문서를, 없으면 그 폴더를 고른다

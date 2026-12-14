@@ -33,6 +33,18 @@ internal sealed class FakeTextFileCodec : ITextFileCodec
 
     public void Delete(string path) => _files.Remove(path);
 
+    /// <summary>파일의 내용을 새 경로로 옮긴다(이름 바꾸기·옮기기). 없던 파일이면 <c>false</c>.</summary>
+    public bool Move(string path, string newPath)
+    {
+        if (!_files.Remove(path, out var read))
+        {
+            return false;
+        }
+
+        _files[newPath] = read;
+        return true;
+    }
+
     /// <summary>이 경로의 다음 읽기를 테스트가 끝내 줄 때까지 붙잡는다. 취소되면 보통의 읽기처럼 그만둔다.</summary>
     public HeldCall<TextFileContent> Hold(string path) => Hold(path, honorsCancellation: true);
 

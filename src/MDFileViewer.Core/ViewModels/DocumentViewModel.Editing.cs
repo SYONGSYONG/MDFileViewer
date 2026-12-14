@@ -334,6 +334,52 @@ public sealed partial class DocumentViewModel
         await ReloadAsync();
     }
 
+    /// <summary>
+    /// 앱이 탭의 파일을 고쳐 썼다(링크 고치기, 01 F-55). 저장하지 않은 변경이 없는 탭을 새 내용으로 맞춘다 — 보이는 탭은 다시 읽고,
+    /// 편집 중인 다른 탭은 버퍼와 바깥 변경 확인의 기준을 바꾼다. 보기 모드의 다른 탭은 보여 줄 때 다시 읽으므로 둔다.
+    /// </summary>
+    internal async Task RefreshRewrittenTabAsync(DocumentTabViewModel tab)
+    {
+        if (tab.IsDirty)
+        {
+            return;
+        }
+
+        if (ReferenceEquals(ActiveTab, tab))
+        {
+            await ReloadActiveTabAsync();
+            return;
+        }
+
+        if (tab is not { IsEditing: true, Buffer: { } buffer })
+        {
+            return;
+        }
+
+        var versionBeforeRead = buffer.Version;
+        try
+        {
+            var content = await _codec.ReadAsync(tab.FilePath, CancellationToken.None);
+            var metadata = await Task.Run(() => _readMetadata(tab.FilePath));
+
+            // 읽는 사이 탭에서 친 글자는 덮지 않는다 — 그 탭은 저장할 때 바깥 변경으로 묻는다
+            if (buffer.Version != versionBeforeRead || tab.IsDirty)
+            {
+                return;
+            }
+
+            buffer.ReplaceText(content.Text);
+            tab.RefreshDirty();
+            tab.KnownMetadata = metadata;
+            tab.Format = content.Format;
+            tab.HasDecodingErrors = content.HasDecodingErrors;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _logger.Info($"고쳐 쓴 문서를 다시 읽지 못했습니다. ({exception.GetType().Name})");
+        }
+    }
+
     private async Task<ExternalChangeResult> ReloadEditingTabAsync(DocumentTabViewModel tab, ITextBuffer buffer, FileMetadata? metadata)
     {
         var versionBeforeRead = buffer.Version;

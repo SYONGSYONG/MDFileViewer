@@ -60,6 +60,7 @@ public sealed partial class MainViewModel : ObservableObject
         InitializeQuickOpen(services);
         InitializeSearch(services);
         InitializeRecovery(services);
+        InitializeLinkFixes(services);
         Zoom = CreateZoom(viewer);
         Outline = new OutlineViewModel(document, services.Logger);
         Find = new FindViewModel(viewer, services.Time, services.Logger, () => Document.IsDocumentVisible && !Document.IsEditing);

@@ -193,6 +193,16 @@ public static class UiText
     public const string RenameFailedMessage = "이름을 바꾸지 못했습니다. 다른 프로그램이 파일을 쓰고 있거나 권한이 없을 수 있습니다.";
     public const string DeleteFailedMessage = "삭제하지 못했습니다. 다른 프로그램이 파일을 쓰고 있거나 권한이 없을 수 있습니다.";
 
+    // 옮긴 뒤 링크 고치기 (01 F-55, 02 §17.37)
+    public const string LinkFixTitle = "링크 고치기";
+    public const string LinkFixConfirmFormat = "옮긴 경로에 맞지 않게 된 링크가 문서 {0}개에 {1}곳 있습니다.{2}\n새 경로로 고칠까요?";
+    public const string LinkFixMoreFilesFormat = "\n… 외 {0}개";
+    public const string LinkFixSkippedUnsavedFormat = "\n저장하지 않은 변경이 있는 문서 {0}개는 고치지 않습니다.";
+    public const string LinkFixButton = "고치기";
+    public const string LinkFixChecking = "링크를 확인하는 중…";
+    public const string LinkFixDoneFormat = "링크를 고쳤습니다: 문서 {0}개, {1}곳";
+    public const string LinkFixPartFailedFormat = "링크를 고쳤습니다: 문서 {0}개, {1}곳 (고치지 못한 문서 {2}개)";
+
     // 인쇄·내보내기 (01 F-26)
     public const string PrintMenu = "인쇄…";
     public const string ExportPdfMenu = "PDF로 내보내기…";

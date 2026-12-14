@@ -74,6 +74,40 @@ public sealed class NavigationHistory
             }
         }
 
+        RemoveAdjacentDuplicates();
+        if (isChanged)
+        {
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    /// <summary>
+    /// 이름을 바꾸거나 옮긴 파일·폴더를 따라간다 (01 F-32 보완): 그 경로와 그 안의 경로를 새 경로로 바꾼다. 전에는 옛 경로가 남아
+    /// 뒤로·앞으로에서 없는 문서로 건너뛰어졌다.
+    /// </summary>
+    public void Rebase(string oldPath, string newPath)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(oldPath);
+        ArgumentException.ThrowIfNullOrEmpty(newPath);
+        var isChanged = false;
+        for (var position = 0; position < _entries.Count; position++)
+        {
+            if (PathScope.IsInside(_entries[position], oldPath))
+            {
+                _entries[position] = PathScope.Rebase(_entries[position], oldPath, newPath);
+                isChanged = true;
+            }
+        }
+
+        if (isChanged)
+        {
+            RemoveAdjacentDuplicates();
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    private void RemoveAdjacentDuplicates()
+    {
         for (var position = _entries.Count - 1; position > 0; position--)
         {
             if (PathComparer.Equals(_entries[position], _entries[position - 1]))
@@ -81,11 +115,6 @@ public sealed class NavigationHistory
                 // 지금 위치의 항목은 남기고 이웃을 지운다
                 RemoveAt(position == _index ? position - 1 : position);
             }
-        }
-
-        if (isChanged)
-        {
-            Changed?.Invoke(this, EventArgs.Empty);
         }
     }
 

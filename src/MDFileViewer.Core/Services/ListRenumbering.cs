@@ -28,6 +28,12 @@ public static partial class ListRenumbering
         ArgumentOutOfRangeException.ThrowIfNegative(caretOffset);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(caretOffset, text.Length);
 
+        // 코드 블록 안의 번호 줄은 목록이 아니다(2026-12-14 고침)
+        if (MarkdownCodeBlocks.Contains(text, caretOffset))
+        {
+            return null;
+        }
+
         var (renumbered, caret) = Renumber(text, caretOffset, fromCaretItem: false);
         return ReferenceEquals(renumbered, text) ? null : TextEdit.FromChange(text, renumbered, caret);
     }
@@ -37,6 +43,30 @@ public static partial class ListRenumbering
     /// 바꿀 것이 없으면 받은 글 그대로다.
     /// </summary>
     internal static string RenumberBelow(string text, int offset) => Renumber(text, offset, fromCaretItem: true).Text;
+
+    /// <summary>
+    /// <paramref name="offset"/>이 든 번호 목록이 항목 둘 이상이고 모두 같은 번호(`1.`, `1.`, …)로 적혔으면 다음 항목의 머리(`1. `)를,
+    /// 아니면 <c>null</c>. 그런 목록은 Markdown이 차례대로 매겨 보여 주므로 쓰는 사람이 번호를 같게 둔 것이다.
+    /// </summary>
+    internal static string? RepeatedNumber(string text, int offset)
+    {
+        var lines = SplitLines(text);
+        var caretLine = lines.FindLastIndex(line => line.Start <= offset);
+        if (ReadItem(text, lines[caretLine]) is not { } anchor)
+        {
+            return null;
+        }
+
+        var siblings = Siblings(text, lines, caretLine, anchor, step: -1).Concat(Siblings(text, lines, caretLine, anchor, step: 1)).ToList();
+        if (siblings.Count == 0 || siblings.Any(item => item.Number != anchor.Number))
+        {
+            return null;
+        }
+
+        // 들여쓰기·번호·기호·뒤 공백을 적힌 그대로 잇는다(`01.`처럼 적은 모양도 지킨다)
+        var match = NumberedLine().Match(text, lines[caretLine].Start, lines[caretLine].End - lines[caretLine].Start);
+        return match.Value;
+    }
 
     private static (string Text, int Caret) Renumber(string text, int caretOffset, bool fromCaretItem)
     {

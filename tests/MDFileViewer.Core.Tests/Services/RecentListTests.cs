@@ -135,4 +135,42 @@ public sealed class RecentListTests
 
         Assert.Equal(["a"], snapshot);
     }
+
+    [Fact]
+    public void Rebase_RenamedFolder_FollowsPathsInsideAndKeepsOrder()
+    {
+        // Arrange — 01 F-43 보완(2026-12-14)
+        var recent = new RecentList([@"C:\Docs\Sub\a.md", @"C:\Docs\b.md", @"C:\Docs\Sub"], Capacity);
+        var changes = 0;
+        recent.Changed += (_, _) => changes++;
+
+        // Act
+        recent.Rebase(@"C:\Docs\Sub", @"C:\Docs\Notes");
+
+        // Assert
+        Assert.Equal([@"C:\Docs\Notes\a.md", @"C:\Docs\b.md", @"C:\Docs\Notes"], recent.Paths);
+        Assert.Equal(1, changes);
+    }
+
+    [Fact]
+    public void Rebase_IntoAnExistingEntry_KeepsTheFirst()
+    {
+        var recent = new RecentList([@"C:\new.md", @"C:\old.md"], Capacity);
+
+        recent.Rebase(@"C:\old.md", @"C:\New.md");
+
+        Assert.Equal([@"C:\new.md"], recent.Paths);
+    }
+
+    [Fact]
+    public void Rebase_NothingInside_DoesNotRaiseChanged()
+    {
+        var recent = new RecentList([@"C:\Docs\a.md"], Capacity);
+        var changes = 0;
+        recent.Changed += (_, _) => changes++;
+
+        recent.Rebase(@"C:\Other", @"C:\Moved");
+
+        Assert.Equal(0, changes);
+    }
 }

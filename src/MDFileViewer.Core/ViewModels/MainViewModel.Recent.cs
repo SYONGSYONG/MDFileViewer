@@ -38,6 +38,21 @@ public sealed partial class MainViewModel
         }
     }
 
+    /// <summary>
+    /// 이름을 바꾸거나 옮긴 파일·폴더를 최근 문서·최근 폴더(F-34), 뒤로·앞으로(F-32), 검색 범위(F-30·F-31)가 따라가게 한다
+    /// (01 F-27·F-43·F-44 보완, 2026-12-14). 전에는 옛 경로가 남아 "없는 항목"이 됐다. 다른 창의 목록은 따라가지 않는다.
+    /// </summary>
+    private void FollowPathInLists(string oldPath, string newPath)
+    {
+        RecentDocuments.Rebase(oldPath, newPath);
+        RecentFolders.Rebase(oldPath, newPath);
+        _history.Rebase(oldPath, newPath);
+        if (_searchScopeFolder is { } scope && PathScope.IsInside(scope, oldPath))
+        {
+            SearchScopeFolder = PathScope.Rebase(scope, oldPath, newPath);
+        }
+    }
+
     private async Task OpenRecentFolderAsync(string folderPath)
     {
         // 끊긴 네트워크 경로의 존재 확인은 오래 걸릴 수 있어 UI 스레드 밖에서 한다 (02 §9)

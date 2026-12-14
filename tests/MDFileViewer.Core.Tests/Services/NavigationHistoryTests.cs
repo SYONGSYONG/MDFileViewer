@@ -172,6 +172,33 @@ public sealed class NavigationHistoryTests
     public void Constructor_NonPositiveCapacity_Throws(int capacity) =>
         Assert.Throws<ArgumentOutOfRangeException>(() => new NavigationHistory(capacity));
 
+    [Fact]
+    public void Rebase_RenamedDocument_FollowsAndKeepsPosition()
+    {
+        // Arrange — 01 F-32 보완(2026-12-14): 이름을 바꾼 문서도 뒤로·앞으로에서 찾아간다
+        var history = Visited(A, B, C);
+        history.MoveBack();
+
+        // Act
+        history.Rebase(A, @"C:\Docs\first.md");
+
+        // Assert
+        Assert.Equal(B, history.Current);
+        Assert.Equal(@"C:\Docs\first.md", history.PeekBack());
+        Assert.Equal(C, history.PeekForward());
+    }
+
+    [Fact]
+    public void Rebase_IntoTheNeighbour_MergesAdjacentDuplicates()
+    {
+        var history = Visited(A, B);
+
+        history.Rebase(A, B);
+
+        Assert.Equal(B, history.Current);
+        Assert.Null(history.PeekBack());
+    }
+
     private static NavigationHistory Visited(params string[] paths)
     {
         var history = new NavigationHistory(Capacity);

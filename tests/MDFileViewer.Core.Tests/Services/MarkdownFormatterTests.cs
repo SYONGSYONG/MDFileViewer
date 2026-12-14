@@ -81,6 +81,42 @@ public sealed class MarkdownFormatterTests
         Assert.Equal(expected, MarkdownFormatter.SpansLines(text, start, length));
     }
 
+    // 01 F-28 보완(2026-12-14): 여러 줄을 고르면 줄마다 감싼다 — 줄 머리 기호·빈 줄·코드 울타리·표 줄은 건드리지 않는다
+    [Theory]
+    [InlineData("«가\n\n나»", "«**가**\n\n**나**»")]
+    [InlineData("«- 가\n- 나»", "- «**가**\n- **나**»")]
+    [InlineData("«> 가\n> 나»", "> «**가**\n> **나**»")]
+    [InlineData("«1. 가\r\n2. 나»", "1. «**가**\r\n2. **나**»")]
+    [InlineData("앞 «가\n나» 뒤", "앞 «**가**\n**나**» 뒤")]
+    [InlineData("«**가**\n**나**»", "«가\n나»")]
+    [InlineData("«__가__\n**나**»", "«가\n나»")]
+    [InlineData("«**가**\n나»", "«**가**\n**나**»")]
+    [InlineData("«가\n```\n| a |\n나»", "«**가**\n```\n| a |\n**나**»")]
+    [InlineData("«- 가»", "- **«가»**")]
+    public void Bold_SelectionOverLines_WrapsEachLine(string input, string expected) => Assert.Equal(expected, Run(input, MarkdownFormat.Bold));
+
+    [Theory]
+    [InlineData("«가\n나»", "«*가*\n*나*»")]
+    [InlineData("_«글»_", "«글»")]
+    [InlineData("«_글_»", "«글»")]
+    [InlineData("_¦_", "¦")]
+    [InlineData("snake_«case»_name", "snake_*«case»*_name")]
+    public void Italic_UnwrapsUnderscoreButNotInsideWords(string input, string expected) => Assert.Equal(expected, Run(input, MarkdownFormat.Italic));
+
+    [Theory]
+    [InlineData("__«글»__", "«글»")]
+    [InlineData("a__«글»__b", "a__**«글»**__b")]
+    public void Bold_UnwrapsDoubleUnderscore(string input, string expected) => Assert.Equal(expected, Run(input, MarkdownFormat.Bold));
+
+    // 링크 안에서 링크 단추를 다시 누르면 글만 남긴다. 그림은 벗기지 않는다(01 F-28 보완, 2026-12-14)
+    [Theory]
+    [InlineData("가 [¦글](a.md) 나", "가 «글» 나")]
+    [InlineData("«[글](a.md)»", "«글»")]
+    [InlineData("[글](«주소»)", "«글»")]
+    [InlineData("[가](a.md) [나¦](b.md)", "[가](a.md) «나»")]
+    [InlineData("![¦그림](a.png)", "![[¦](주소)그림](a.png)")]
+    public void Link_InsideLinkUnwraps(string input, string expected) => Assert.Equal(expected, Run(input, MarkdownFormat.Link));
+
     [Theory]
     [InlineData("«글»", "[글](«주소»)")]
     [InlineData("가¦나", "가[¦](주소)나")]

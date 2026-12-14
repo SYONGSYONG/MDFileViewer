@@ -109,6 +109,44 @@ public sealed class FolderTreeViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// 그 폴더와 그 안에서 펼쳐 둔 폴더의 경로 (01 F-43 보완). 이름을 바꾸거나 옮긴 뒤 <see cref="ExpandFoldersAsync"/>로 같은 모양을 되살린다 —
+    /// 전에는 바꾼 폴더가 접힌 채로 다시 나타났다.
+    /// </summary>
+    internal IReadOnlyList<string> ExpandedFoldersInside(string folderPath)
+    {
+        var expanded = new List<string>();
+        var pending = new Stack<TreeNodeViewModel>(FindLoadedNodes(folderPath));
+        while (pending.TryPop(out var node))
+        {
+            if (!node.IsExpanded || node.IsMarkdownFile || node.IsPlaceholder)
+            {
+                continue;
+            }
+
+            if (!expanded.Contains(node.FullPath, StringComparer.OrdinalIgnoreCase))
+            {
+                expanded.Add(node.FullPath);
+            }
+
+            foreach (var child in node.Children)
+            {
+                pending.Push(child);
+            }
+        }
+
+        return expanded;
+    }
+
+    /// <summary>폴더들을 펼친다(가는 길의 폴더도). 없어진 폴더는 건너뛴다. 선택은 바꾸지 않는다.</summary>
+    internal async Task ExpandFoldersAsync(IEnumerable<string> folderPaths, CancellationToken cancellationToken)
+    {
+        foreach (var path in folderPaths.OrderBy(path => path.Length))
+        {
+            await ExpandToFolderAsync(path, cancellationToken);
+        }
+    }
+
     private static bool IsSamePath(string first, string second) =>
         string.Equals(Path.TrimEndingDirectorySeparator(first), Path.TrimEndingDirectorySeparator(second), StringComparison.OrdinalIgnoreCase);
 

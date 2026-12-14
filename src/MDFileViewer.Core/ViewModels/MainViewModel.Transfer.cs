@@ -95,6 +95,7 @@ public sealed partial class MainViewModel
             return;
         }
 
+        var (expanded, scope) = (isCut && isFolder ? Tree.ExpandedFoldersInside(sourcePath) : [], SearchScopeFolder);
         var pastedPath = isCut ? await MoveAsync(sourcePath, targetFolder) : await CopyAsync(sourcePath, targetFolder, isFolder);
         if (pastedPath is null)
         {
@@ -102,12 +103,22 @@ public sealed partial class MainViewModel
         }
 
         await ReloadFolderAsync(targetFolder);
+        await RestoreExpandedAsync(expanded, sourcePath, pastedPath);
         await SelectPastedAsync(pastedPath, isFolder);
         ShowStatus(string.Format(isCut ? UiText.MovedFormat : UiText.CopiedFormat, Path.GetFileName(pastedPath)));
 
-        // 옮긴 것은 그 자리에 더 없다. 복사해 둔 것은 남겨 여러 번 붙일 수 있게 한다. 그사이 다른 것을 잡았으면 그것은 둔다.
-        // 옮기면서 잡아 둔 경로도 새 경로를 따라갔다(FollowHeldTransfer)
-        if (isCut && (string.Equals(_transferPath, sourcePath, StringComparison.Ordinal) || string.Equals(_transferPath, pastedPath, StringComparison.Ordinal)))
+        // 복사해 둔 것은 남겨 여러 번 붙일 수 있게 한다
+        if (isCut)
+        {
+            ForgetMovedTransfer(sourcePath, pastedPath);
+            await OfferLinkFixesAsync(scope, sourcePath, pastedPath, string.Format(UiText.MovedFormat, Path.GetFileName(pastedPath)));
+        }
+    }
+
+    // 옮긴 것은 그 자리에 더 없다. 그사이 다른 것을 잡았으면 그것은 둔다. 옮기면서 잡아 둔 경로도 새 경로를 따라갔다(FollowHeldTransfer)
+    private void ForgetMovedTransfer(string sourcePath, string pastedPath)
+    {
+        if (string.Equals(_transferPath, sourcePath, StringComparison.Ordinal) || string.Equals(_transferPath, pastedPath, StringComparison.Ordinal))
         {
             ForgetTransfer();
         }

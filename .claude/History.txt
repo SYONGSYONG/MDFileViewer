@@ -571,3 +571,11 @@ A: A) RenderBody(…, out MarkdownDocument)로 해석 결과를 넘겨 TextStati
 Q: 릴리즈 노트 쓰고 1.7.1로 올리고 main에 바로 커밋·푸시
 A: Directory.Build.props 1.7.1, release-notes.md 1.7.1 절(바뀐 점 — 편집 미리보기 부분 갱신·<details> 유지, 한글 문서 표시, 검색·바로 열기 등),
    docs/manual.md 버전·표, README 버전 문단. 00·01 변경 이력, 05 Phase 31(30-1 ✅). 속도 개선 브랜치를 main에 fast-forward.
+
+[2026-12-14]
+Q: 기능 추가보단 기존 기능 보완 — 1(이름 바꾸기·옮기기 뒤 보완), 2(편집기 서식·목록). 링크는 찾는 범위 폴더, 묻고 고침.
+A: 2) 여러 문단 굵게·기울임·취소선을 줄마다(MarkdownFormatter.Spans.cs), `_`·`__` 벗기기(낱말 안 `_` 제외), 링크 안 Ctrl+K는 링크 벗기기,
+   모두 같은 번호 목록은 그 번호를 잇기, 코드 블록 안(울타리·들여쓰기·인용 안)에서는 목록 이어 쓰기·번호 매기기 안 함(MarkdownCodeBlocks — Markdig 해석).
+   1a) 최근 문서·최근 폴더·뒤로앞으로·찾는 범위가 새 경로를 따라감(RecentList/NavigationHistory.Rebase), 폴더 이름 바꾸기·옮기기 뒤 펼친 폴더 유지.
+   1b) LinkRewriter(Markdig UsePreciseSourceLocation으로 주소 자리만 바꿈) + MainViewModel.Links.cs — 옮긴 것을 가리키는 링크와 옮긴 문서 자신의 링크,
+   찾는 범위 폴더와 옮긴 문서를 확인, 묻고 고침, 저장 안 한 탭은 건너뜀, 열린 탭은 고친 내용으로. 01 F-55, 02 §17.19·§17.37, 05 Phase 32.

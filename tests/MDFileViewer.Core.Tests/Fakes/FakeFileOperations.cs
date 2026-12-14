@@ -165,8 +165,7 @@ internal sealed class FakeFileOperations(FakeFolderTreeService tree, FakeTextFil
             Names(newPath).Add(Path.GetFileName(newPath));
         }
 
-        codec.Delete(path);
-        codec.SetFile(newPath, MovedText);
+        MoveContent(path, newPath);
         Publish(path);
         Publish(newPath);
     }
@@ -206,7 +205,6 @@ internal sealed class FakeFileOperations(FakeFolderTreeService tree, FakeTextFil
         var moved = FoldersUnder(path).Select(folder => (Old: folder, Names: _folders[folder])).ToList();
         foreach (var (old, _) in moved)
         {
-            DeleteMarkdownFiles(old);
             _folders.Remove(old);
         }
 
@@ -215,7 +213,19 @@ internal sealed class FakeFileOperations(FakeFolderTreeService tree, FakeTextFil
         {
             var folder = PathScope.Rebase(old, path, newPath);
             _folders[folder] = names;
-            SetMarkdownFiles(folder, MovedText);
+            foreach (var name in names.Where(name => MarkdownPath.HasMarkdownExtension(name)))
+            {
+                MoveContent(Path.Combine(old, name), Path.Combine(folder, name));
+            }
+        }
+    }
+
+    // 옮긴 md 파일은 내용을 가지고 간다(링크 고치기가 읽는다, 01 F-55). 코덱에 없던 파일이면 정해 둔 내용을 둔다
+    private void MoveContent(string path, string newPath)
+    {
+        if (!codec.Move(path, newPath))
+        {
+            codec.SetFile(newPath, MovedText);
         }
     }
 

@@ -147,6 +147,7 @@ public sealed partial class MainViewModel
 
         // 다시 읽으면 그 폴더 안의 선택이 폴더로 옮겨 간다 — 다시 고를 것을 먼저 정한다. 트리에서 바꿨으면 바뀐 파일,
         // 탭에서 바꿨으면 그 폴더 안에서 고르고 있던 것(바뀐 파일이면 새 경로). 다른 폴더의 선택은 다시 읽어도 그대로라 건드리지 않는다
+        var scope = SearchScopeFolder;
         var selected = Tree.SelectedNode;
         var isSelectionInFolder = selected is not null
             && string.Equals(Path.GetDirectoryName(selected.FullPath), folderPath, StringComparison.OrdinalIgnoreCase);
@@ -155,8 +156,9 @@ public sealed partial class MainViewModel
             : isSelectionInFolder ? new TreeSelection(selected!.FullPath, selected.IsFolderLike) : null;
 
         FollowHeldTransfer(oldPath, newPath);
+        FollowPathInLists(oldPath, newPath);
         await FollowRenamedFileAsync(folderPath, tab, newPath, reselect);
-        ShowStatus(string.Format(UiText.DocumentRenamedFormat, Path.GetFileName(newPath)));
+        await OfferLinkFixesAsync(scope, oldPath, newPath, string.Format(UiText.DocumentRenamedFormat, Path.GetFileName(newPath)));
     }
 
     // 이름을 바꾼 뒤 탭과 트리가 새 경로를 따라가게 한다

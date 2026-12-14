@@ -96,6 +96,9 @@ public static class MarkdownRenderer
         return html;
     }
 
+    /// <summary>표시와 같은 파이프라인으로 해석만 한다 — 편집기가 코드 블록 위치를 가릴 때 쓴다(<see cref="MarkdownCodeBlocks"/>).</summary>
+    internal static MarkdownDocument Parse(string markdown) => Markdown.Parse(markdown, Pipeline);
+
     /// <summary>문서에서 보이는 글자만 꺼낸다(글자 수 세기, 01 F-49). 표시와 같은 파이프라인이라 front matter는 빠진다.</summary>
     internal static string ToPlainText(string markdown) => Markdown.ToPlainText(markdown, Pipeline);
 

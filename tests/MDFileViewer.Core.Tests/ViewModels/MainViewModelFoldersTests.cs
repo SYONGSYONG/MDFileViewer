@@ -176,6 +176,48 @@ public sealed class MainViewModelFoldersTests
     }
 
     [Fact]
+    public async Task RenameFolder_KeepsFoldersExpandedAndRecentDocumentsFollow()
+    {
+        // Arrange — 01 F-43 보완(2026-12-14): 펼쳐 둔 폴더가 접힌 채로 나타나지 않고, 최근 문서의 옛 경로가 남지 않는다
+        AddDeepFolderUnderSub();
+        var (main, docs) = await CreateMainAtDocsAsync();
+        var sub = await ExpandAsync(main, Child(docs, "Sub"));
+        await ExpandAsync(main, Child(sub, "Deep"));
+        await OpenPinnedAsync(main, sub, "note.md");
+        await OpenPinnedAsync(main, docs, "guide.md");
+        _dialogs.PromptResult = "Notes";
+
+        // Act
+        await RunAsync(main, main.RenameFolderCommand, sub);
+
+        // Assert
+        var notes = Child(docs, "Notes");
+        Assert.True(notes.IsExpanded);
+        Assert.True(Child(notes, "Deep").IsExpanded);
+        Assert.Contains(@"C:\Docs\Notes\note.md", main.RecentDocuments.Paths);
+        Assert.DoesNotContain(Note, main.RecentDocuments.Paths);
+    }
+
+    [Fact]
+    public async Task CutPaste_Folder_KeepsItsFoldersExpanded()
+    {
+        // Arrange
+        AddDeepFolderUnderSub();
+        var (main, docs) = await CreateMainAtDocsAsync();
+        var sub = await ExpandAsync(main, Child(docs, "Sub"));
+        await ExpandAsync(main, Child(sub, "Deep"));
+
+        // Act
+        main.CutCommand.Execute(sub);
+        await RunAsync(main, main.PasteCommand, Child(docs, "Other"));
+
+        // Assert
+        var moved = Child(Child(docs, "Other"), "Sub");
+        Assert.True(moved.IsExpanded);
+        Assert.True(Child(moved, "Deep").IsExpanded);
+    }
+
+    [Fact]
     public async Task RenameFolder_NoOpenDocumentInside_SelectsTheRenamedFolder()
     {
         // Arrange
@@ -991,7 +1033,8 @@ public sealed class MainViewModelFoldersTests
         var tree = new FolderTreeViewModel(_treeService, _logger, _favorites, _watcher, _time);
         var document = new DocumentViewModel(
             _codec, _viewer, _dialogs, _logger, _time, _ => new FileMetadata(1, _time.GetUtcNow()), new FakeTextBufferFactory());
-        var services = new MainServices(_dialogs, new FakeShellLauncher(), _logger, _time) { FileExists = _codec.Exists, DirectoryExists = _treeService.FolderExists, Files = _files, Watcher = _watcher,
+        var services = new MainServices(_dialogs, new FakeShellLauncher(), _logger, _time) { FileExists = _codec.Exists, DirectoryExists = _treeService.FolderExists, Files = _files,
+            Codec = _codec, FileFinder = new FakeMarkdownFileFinder(), Watcher = _watcher,
             RunFileWork = work => _fileWork?.Invoke(work) ?? MainServices.RunInline(work) };
         return new MainViewModel(tree, document, _viewer, services);
     });
